@@ -12,12 +12,6 @@ return {
     opts = {
         spec = {
             { "<leader>C", group = "Quickfix", mode = { "n", "o", "v", "x" } },
-            {
-                "<leader>S",
-                group = "Split",
-                mode = { "n", "o", "v", "x" },
-                expand = function() return require("which-key.extras").expand.win() end,
-            },
             { "<leader>a", group = "Agent", mode = { "n", "o", "v", "x" } },
             {
                 "<leader>b",
@@ -42,7 +36,12 @@ return {
             { "<leader>r", group = "Run", mode = { "n", "o", "v", "x" } },
             { "<leader>t", group = "Test", mode = { "n", "o", "v", "x" } },
             { "<leader>v", group = "View", mode = { "n", "o", "v", "x" } },
-            { "<leader>vs", group = "View Split", mode = { "n", "o", "v", "x" } },
+            {
+                "<leader>w",
+                group = "Window",
+                mode = "n",
+                expand = function() return require("which-key.extras").expand.win() end,
+            },
             { "<leader>y", group = "Yank", mode = { "n", "o", "v", "x" } },
         },
     },

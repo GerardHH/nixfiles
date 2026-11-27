@@ -29,16 +29,34 @@ keymap("n", "<C-Right>", ":vertical resize -2<CR>", { desc = "Shrink current vie
 keymap("n", "U", "<C-r>", { desc = "Redo" })
 
 -- leader maps
--- Split
-keymap("n", "<leader>S-", "<C-w>s", { desc = "Split window horizontally" })
-keymap("n", "<leader>S/", "<C-w>v", { desc = "Split window vertically" })
-keymap("n", "<leader>S=", "<C-w>=", { desc = "Split equal size" })
-keymap("n", "<leader>Sc", "<CMD>close<CR>", { desc = "Split close" })
-keymap("n", "<leader>Sq", "<CMD>bd<CR>", { desc = "Split quit" })
+-- Window: `<leader>w` stands in for `<C-w>`. Moving between windows stays on
+-- `<C-h/j/k/l>` (Ctrl layer, above).
+keymap("n", "<leader>w-", "<C-w>s", { desc = "Window split below" })
+keymap("n", "<leader>w/", "<C-w>v", { desc = "Window split beside" })
+keymap("n", "<leader>ww", "<C-w>p", { desc = "Window previous" })
+keymap("n", "<leader>wc", "<CMD>close<CR>", { desc = "Window close" })
+keymap("n", "<leader>wo", "<C-w>o", { desc = "Window only (close others)" })
+keymap("n", "<leader>w=", "<C-w>=", { desc = "Window equal size" })
+keymap("n", "<leader>wx", "<C-w>x", { desc = "Window swap with next" })
+keymap("n", "<leader>wt", "<C-w>T", { desc = "Window to new tab" })
+keymap("n", "<leader>wH", "<C-w>H", { desc = "Window move far left" })
+keymap("n", "<leader>wJ", "<C-w>J", { desc = "Window move bottom" })
+keymap("n", "<leader>wK", "<C-w>K", { desc = "Window move top" })
+keymap("n", "<leader>wL", "<C-w>L", { desc = "Window move far right" })
+keymap("n", "<leader>wr", function() require("window").resize_mode() end, { desc = "Window resize mode (h/j/k/l)" })
+keymap("n", "<leader>wm", function() require("window").toggle_maximize() end, { desc = "Window maximize toggle" })
+keymap(
+    "n",
+    "<leader>wf",
+    function() require("window").flip_split() end,
+    { desc = "Window flip split (side by side ⇄ stacked)" }
+)
+
 -- View
 keymap("n", "<leader>vh", "<CMD>checkhealth<CR>", { desc = "View health" })
 keymap("n", "<leader>vl", "<CMD>Lazy<CR>", { desc = "View lazy" })
 keymap("n", "<leader>vm", "<CMD>messages<CR>", { desc = "View messages" })
+
 -- Yank: copy a `path:line` reference for pointing an agent at code (copy_reference.lua)
 keymap(
     "n",

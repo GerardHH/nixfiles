@@ -669,7 +669,7 @@ Then:
 - Rewrite the rules in `config/claude/CLAUDE.md` (or the shared `AGENTS.md`)
   to match what we pick.
 
-### 2026-11-14 · nvim wishes
+### 2026-11-27 · nvim wishes
 
 From my notes; each a small change in `config/nvim`. Keys to the layers in
 `README.md` and the groups in `which-key.lua`.
@@ -730,19 +730,13 @@ Editing:
 
 Windows and tabs:
 
-- `s` as the prefix for windows (move, split, close, resize, maximize), like
-  `<C-w>`. `s` is free: nvim's substitute (`cl` does the same), flash's char
-  mode is off and flash sits on `<CR>`, nvim-surround uses `ys`/`ds`/`cs`
-  and visual `S`. Now: `<C-h/j/k/l>` to move (stays, Ctrl layer), the
-  `<leader>S` Split group (`config/nvim/lua/keymaps.lua`), `<C-arrows>` to
-  resize, `<leader>vsf` to maximize (vim-maximizer). Decide what moves.
 - Tabs as sets of windows (code, a review, debugging). Tabline only with two
   or more tabs (`showtabline = 1`, the default), a tab marked when one of
   its windows shows a modified buffer (`[+]` or a nerdfont glyph): our own
   `tabline` function, or lualine's `tabline` with its `tabs` component.
   Names: set by hand (`vim.t.name`, a rename key), else the first window's
   buffer. Keys for new, close, move, next/previous (`H`/`L` cycle buffers
-  now; `gt`/`gT`, or under the `s` prefix). Check that resession keeps tabs
+  now; `gt`/`gT`, or under `<leader>w`). Check that resession keeps tabs
   and their names.
 
 Files and git:
