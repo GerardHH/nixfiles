@@ -15,6 +15,22 @@ keymap("n", "<C-j>", "<cmd>wincmd j<CR>", { desc = "Navigate to down nvim window
 keymap("n", "<C-k>", "<cmd>wincmd k<CR>", { desc = "Navigate to up nvim window" })
 keymap("n", "<C-l>", "<cmd>wincmd l<CR>", { desc = "Navigate to right nvim window" })
 
+-- Move lines: Ctrl-Shift-j/k move the current line or the selection down/up
+keymap("n", "<C-S-j>", "<CMD>execute 'silent! move .+' . v:count1<CR>==", { desc = "Move line down" })
+keymap("n", "<C-S-k>", "<CMD>execute 'silent! move .-' . (v:count1 + 1)<CR>==", { desc = "Move line up" })
+keymap(
+    "x",
+    "<C-S-j>",
+    ":<C-u>execute \"silent! '<,'>move '>+\" . v:count1<CR>gv=gv",
+    { desc = "Move selection down", silent = true }
+)
+keymap(
+    "x",
+    "<C-S-k>",
+    ":<C-u>execute \"silent! '<,'>move '<-\" . (v:count1 + 1)<CR>gv=gv",
+    { desc = "Move selection up", silent = true }
+)
+
 keymap("n", "<leader>bq", "<CMD>bd<CR>", { desc = "Buffer close current" })
 keymap("n", "<leader>bo", "<CMD>%bd | e# | bd#<CR>", { desc = "Buffer close others" })
 keymap("n", "<leader>ba", "<CMD>%bd<CR>", { desc = "Buffer close all" })

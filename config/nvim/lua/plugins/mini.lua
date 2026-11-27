@@ -20,28 +20,6 @@ return {
         },
     },
     {
-        "echasnovski/mini.move",
-        lazy = true,
-        keys = {
-            { "<C-S-h>", mode = { "n", "x" }, desc = "Indent line/selection left (mini.move)" },
-            { "<C-S-l>", mode = { "n", "x" }, desc = "Indent line/selection right (mini.move)" },
-            { "<C-S-j>", mode = { "n", "x" }, desc = "Move line/selection down (mini.move)" },
-            { "<C-S-k>", mode = { "n", "x" }, desc = "Move line/selection up (mini.move)" },
-        },
-        opts = {
-            mappings = {
-                left = "<C-S-h>",
-                right = "<C-S-l>",
-                down = "<C-S-j>",
-                up = "<C-S-k>",
-                line_left = "<C-S-h>",
-                line_right = "<C-S-l>",
-                line_down = "<C-S-j>",
-                line_up = "<C-S-k>",
-            },
-        },
-    },
-    {
         "echasnovski/mini.operators",
         lazy = true,
         keys = {
