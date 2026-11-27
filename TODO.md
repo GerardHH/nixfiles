@@ -735,9 +735,9 @@ Windows and tabs:
   its windows shows a modified buffer (`[+]` or a nerdfont glyph): our own
   `tabline` function, or lualine's `tabline` with its `tabs` component.
   Names: set by hand (`vim.t.name`, a rename key), else the first window's
-  buffer. Keys for new, close, move, next/previous (`H`/`L` cycle buffers
-  now; `gt`/`gT`, or under `<leader>w`). Check that resession keeps tabs
-  and their names.
+  buffer; the rename key goes in the `<leader>T` group (`keymaps.lua`,
+  next/previous on `<C-S-h/l>`). Check that resession keeps tabs and their
+  names.
 
 Files and git:
 

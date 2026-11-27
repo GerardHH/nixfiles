@@ -12,6 +12,7 @@ return {
     opts = {
         spec = {
             { "<leader>C", group = "Quickfix", mode = { "n", "o", "v", "x" } },
+            { "<leader>T", group = "Tab", mode = "n" },
             { "<leader>a", group = "Agent", mode = { "n", "o", "v", "x" } },
             {
                 "<leader>b",

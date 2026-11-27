@@ -68,6 +68,18 @@ keymap(
     { desc = "Window flip split (side by side ⇄ stacked)" }
 )
 
+-- Tabs
+keymap("n", "<C-S-h>", "<CMD>tabprevious<CR>", { desc = "Previous tab" })
+keymap("n", "<C-S-l>", "<CMD>tabnext<CR>", { desc = "Next tab" })
+
+keymap("n", "<leader>Tn", "<CMD>tabnew<CR>", { desc = "Tab new (empty)" })
+keymap("n", "<leader>Ts", "<CMD>tab split<CR>", { desc = "Tab split (this buffer in a new tab)" })
+keymap("n", "<leader>Tc", "<CMD>tabclose<CR>", { desc = "Tab close" })
+keymap("n", "<leader>To", "<CMD>tabonly<CR>", { desc = "Tab only (close others)" })
+keymap("n", "<leader>Tt", "g<Tab>", { desc = "Tab previous (last used)" })
+keymap("n", "<leader>Th", "<CMD>-tabmove<CR>", { desc = "Tab move left" })
+keymap("n", "<leader>Tl", "<CMD>+tabmove<CR>", { desc = "Tab move right" })
+
 -- View
 keymap("n", "<leader>vh", "<CMD>checkhealth<CR>", { desc = "View health" })
 keymap("n", "<leader>vl", "<CMD>Lazy<CR>", { desc = "View lazy" })
