@@ -19,8 +19,8 @@ Delete an item when it's done; git history keeps it.
   (clangd, nixd, …), as Copilot has through VSCode: definitions, references and
   diagnostics instead of grep. Claude Code already has an `LSP` tool (fed by
   plugins); check what it needs to use our servers, and whether Copilot CLI has
-  the same or can get it through MCP. Ties in with "Copilot CLI in the
-  container" in Now. Its lua_ls lacks nvim's settings: see "Agents run
+  the same or can get it through MCP. Ties in with the
+  devbox in Now. Its lua_ls lacks nvim's settings: see "Agents run
   formatters and analyzers" in Next.
 
 - 2026-11-14 · Sandbox read denials with a leading `**` don't work on Linux:
@@ -39,249 +39,19 @@ Delete an item when it's done; git history keeps it.
   panel, then raise the interval or limit the graph. The laptop also runs in
   `performance` platform profile, which makes light loads run hot.
 
+- 2026-12-01 · Effort set to high in agentic.nvim (`<leader>ae`) before the
+  first prompt, but the session ran at a low one (Claude saw 10 on every
+  message). Check whether `default_thought_level` wins over it, or the change
+  never reaches `claude-agent-acp`.
+
 ## Now
 
-### 2026-11-17 · Dev-containers as the sandbox
+### 2026-12-01 · Devbox
 
-Decided (2026-11-17): the dev-container is the agents' boundary, and nvim runs
-in it too, so the agent and I work with the same tools (toolchain, clangd,
-formatters, linters). Claude and Copilot move off the host into it, built on
-`bin/nix-devcontainer.sh`. Top priority, with the Copilot item below. Today
-Claude runs on the host, each command in bwrap (`check_bwrap_sandbox` in
-`home/profiles/personal/preflight.sh`); the `container` profile has no agents
-(no `modules/claude.nix`).
-
-Name: devbox (from a chat with Claude), or nix-devbox if nix ends up building
-the box itself (see "What goes in" below); `bin/nix-devcontainer.sh` gets
-renamed with it. Jetify's Devbox (jetify-com/devbox) is a nix-based CLI called
-`devbox`, so the bare name clashes on `PATH` and in searches; nix-devbox doesn't
-(check it isn't taken too).
-
-Front end (decided 2026-11-17): agentic.nvim in the devbox, driving Claude Code
-(through `claude-agent-acp`) and Copilot CLI (`copilot --acp`) over ACP, each
-with its own login, so every subscription stays in the harness it's allowed in.
-What it does with permissions and why it won over codecompanion.nvim: the ACP
-bullet in "How I take in changes" in Next. The devbox comes in variants, one
-personal and one per work context (see "Which model may see what" below).
-
-Two rules follow from it:
-
-- No secrets in the container: whatever is in there, the agent can read and
-  send out. One exception to settle: the model's own token (see the Copilot
-  item below).
-- Git's remote work stays on the host, as with VSCode now: no keys in the
-  container, so no push, fetch or signed commits there. Local git (status,
-  diff, gitsigns' hunks and staging) needs no keys and works as long as `.git`
-  is mounted.
-
-What `nix-devcontainer.sh` opens up now, to close first:
-
-- `~/nixfiles` is bind-mounted read-write: an agent could edit `config/bashrc`
-  or a `bin/` script and so run code on the host at my next shell. Mount it
-  read-only (check that `install.sh` needs no writes there); I edit nixfiles
-  on the host. nvim's config in the container comes from that mount too.
-- `/nix` and `/etc/nix` are read-write, with the nix daemon socket: the agent
-  can build and add to the host's store. No escape by itself; see "What goes
-  in" below.
-- The network is open. Needs an allowlist, see below.
-
-What goes in. Now the script mounts all of `/nix` and `/etc/nix` read-write,
-then runs `install.sh` inside, a full `home-manager switch` of the `container`
-profile on every start (see "`install.sh`: skip the switch" in Later). Options:
-
-- As now: whole `/nix` with the daemon, `install.sh` inside. The agent can
-  build anything and run `nix develop`, and adds to the host's store.
-- Build on the host, mount the result: the host builds the profile's
-  `activationPackage`; the box gets `/nix/store` read-only (whole, or only the
-  profile's closure from `nix-store --query --requisites`) and no daemon
-  socket, then only activates, or gets the generation's home files mounted
-  directly. No `install.sh` and no build inside, but also no `nix build` or
-  `nix develop` for the agent; decide whether projects need them. Check that
-  the store holds nothing secret (sops-nix keeps only encrypted files there).
-- Config files: the out-of-store links (`link "config/…"`) keep working as
-  long as nixfiles is mounted, read-only, at the same path.
-- Nix builds the image (`dockerTools.buildLayeredImage`, nix2container) with
-  the profile inside: the nix-devbox case. Fits the default image for projects
-  without `.devcontainer/`; work projects bring their own image, so there the
-  profile still comes in through a mount.
-
-A nix box, for the agent to help with nixfiles itself: the daemon socket, nixd,
-nixfmt, and network to the nix cache and GitHub (flake inputs), so it can run
-`nix flake check` and `home-manager build`, but never `switch`; I activate on
-the host. It must not edit the live checkout: `~/nixfiles` is linked into my
-shell and nvim, so an edit there runs on the host before I've read it. Give it a
-worktree or clone of nixfiles instead (see the worktree idea in "How I take in
-changes" in Next), so changes reach the host only through git.
-
-Nix alternatives (a quick look, 2026-11-17). Two kinds, neither replaces the box
-where a project brings its own container:
-
-- Per-project environments: devenv (Cachix; generates a `devcontainer.json`
-  for Codespaces), Flox (manifest on top of nix, `flox containerize` makes an
-  image), Jetify's Devbox, or a plain flake devShell with direnv. They say
-  which tools a project gets, not what the agent may reach; Flox's own agent
-  docs keep the devcontainer as the boundary and Flox inside it. For a work
-  project they would sit inside its container, which our profile through
-  `/nix` already does.
-- Nix-native jails around the agent, no container: jail.nix (sourcehut
-  `~alexdavid/jail.nix`, a nix wrapper for bwrap; mounts only the cwd),
-  jailed-agents (codecentric, built on jail.nix; installs in a devShell or
-  devenv), aibox (ruifm/aibox: bwrap with the project's devShell through
-  direnv, and state rules for Claude, Codex and Copilot CLI), ai-jail (Rust,
-  bwrap; a fresh tmpfs home, agent state only on request). Light and
-  declarative, but for a project whose tools live in its container image the
-  agent then lacks them, unless the jail runs inside that container (nested
-  bwrap, the question under Shape below).
-- So: the box stays the shape for work. For nixfiles and personal projects
-  without `.devcontainer/`, a jail plus the project's devShell could replace
-  the default image; one shape for all keeps one set of rules, though. Worth
-  reading either way: how aibox and jail.nix handle agent state and mounts.
-
-Projects I don't fully control decide what gets mounted through their
-`devcontainer.json`. The work one (as in
-`dev-container-tests/.devcontainer/devcontainer.json`, its `runArgs`) brings:
-
-- Credentials: `~/.ssh`, `~/.netrc` (also as `/root/.netrc`), `~/.jfrog`
-  (read-write) and `/etc/apt/auth.conf.d/artifactory.conf`.
-- `--network=host`: no firewall of its own is possible, and the host's
-  localhost services are in reach.
-- X11: `/tmp/.X11-unix` and `DISPLAY`. Any X client can read keys from and
-  type into other windows on the host's X server.
-- `seccomp=unconfined`.
-
-Override that, so no project can add secrets: build the image as the project
-defines it (the build may need the Artifactory credentials, e.g. for apt; they
-stay in the build, on the host), then run it with our own arguments only. Either
-`podman run` on the built image, or `devcontainer up --override-config` with a
-config of ours (check whether it replaces `runArgs` and `mounts` or merges
-them). Keep what the project needs to work (`containerEnv`, `postCreateCommand`;
-check whether the work one needs the host network to reach anything).
-
-Shape:
-
-- One container for me and the agent: nvim, my shell and the agent side by
-  side. With no secrets inside, little is left between us to guard, and
-  claudecode.nvim's WebSocket on localhost or ACP's stdio reach nvim
-  directly. Claude's bwrap is an optional second layer: it keeps the agent's
-  commands from rewriting its own settings and hooks, and filters the network
-  per command. Inside rootless podman it needs nested user namespaces (check
-  with `bwrap --unshare-user --ro-bind / / true`; `failIfUnavailable` makes it
-  fail loudly; `sandbox.enableWeakerNestedSandbox` is the weaker fallback,
-  check). The host's AppArmor fix in `lib/host.sh` (`bwrap_fix_ok`) covers
-  bwrap by path; check whether it reaches into the container, where the store
-  path is the same. Copilot has no per-command sandbox like it (check its
-  `/sandbox enable`).
-- Projects without `.devcontainer/` (nixfiles, personal ones): a default
-  image (plain Ubuntu plus the `container` profile), so one script serves all.
-- nvim on the host stays, without the agent plugins: there it has the
-  secrets (git credentials, sops), the box has the agents. One nvim config
-  for both, the agent plugins only where the profile says so (e.g. a flag
-  the profile writes for nvim, as `nix_languages.lua` does for languages).
-- Install: `modules/claude.nix`, Copilot CLI (`github-copilot-cli`, 1.0.61 in
-  our nixpkgs) and, for agentic.nvim, `claude-agent-acp` (0.36.1) in the
-  `container` profile, or an `agents` module that profiles import. Images
-  need nothing: neither ours nor work's has bwrap, but nixpkgs' `claude-code`
-  brings bubblewrap and socat itself (its wrapper puts socat on `PATH`, and it
-  runs bwrap from the store), all through the `/nix` mount.
-- Agent state: volumes for `~/.claude` and `~/.copilot`, like the bash history
-  volume, so a rebuild keeps settings and sessions.
-- Egress: Anthropic's reference devcontainer (anthropics/claude-code,
-  `.devcontainer/init-firewall.sh`: iptables and ipset, deny by default, needs
-  `NET_ADMIN`) is the model. Rootless alternative: no network for the
-  container except a proxy that passes only listed hosts (check what podman
-  offers). Hosts: the model API, GitHub, the nix cache, and for work
-  Artifactory; what the agent may look up comes on top, see below.
-- Inside, the agent may skip its own prompts (`--dangerously-skip-permissions`,
-  Copilot `--allow-all-tools`), as the container is the boundary. Decide; auto
-  mode may be the middle ground.
-- nvim in the container day to day makes three Later items more pressing:
-  "Pasting host → container only works with Ctrl+Shift+V", "Nested tmux in
-  the container", and the browser preview in "Mermaid diagrams inline in
-  nvim".
-- Once this works, drop Claude from the host (it runs on the work laptop now,
-  `lely` imports `personal`, kept off work code by `Read(~/git/lely/**)` in
-  `permissions.deny` of `config/claude/settings.json`), and with it the
-  sandbox read-denial item in Inbox.
-
-Carry over the safety settings we have for Claude on the host
-(`config/claude/settings.json`: permissions and sandbox; rules in
-`config/claude/CLAUDE.md`):
-
-- Reads and writes: covered by what's mounted. No secrets inside, the project
-  read-write, `.git` and nixfiles read-only. The `permissions.deny` entries for
-  `~/.ssh` and the like become moot in the box.
-- What the agent may look up on the internet: still to set up. Layers: the
-  box's egress allowlist; Claude's sandbox network allowlist per command;
-  Claude's `WebFetch(domain:…)` permission rules; Copilot's own URL rules
-  (check what it has). WebSearch runs on Anthropic's side, so the box's
-  egress doesn't see it (check); decide whether to allow it. A start for the
-  list: language and library docs, GitHub, package registries (nixpkgs,
-  crates.io, PyPI), and for work the work forge. A narrow list limits both
-  where injected instructions can come from and where code can go.
-- Rules: those tied to the host (scratchpad in `/tmp/claude-1000`,
-  `claude-diff`/`claude-take` for Claude's own settings) change in the box;
-  review them then, together with Copilot's `AGENTS.md`.
-
-Which model may see what. Company code and secrets go only to a model under
-the company's contract: Copilot through the work org's Business/Enterprise
-seat, Claude only if work has a contract (Team/Enterprise, an API org,
-Bedrock/Vertex; ask at work what's approved). My own Claude subscription and
-personal Copilot only for personal projects. Fix it per container, not per
-prompt, so picking wrong can't happen:
-
-- Variants: one personal devbox, and a work devbox per work context: lely
-  now, more as projects come (another customer, a project under its own
-  contract or toolchain). Each variant is a profile, in place of the one
-  `container` profile now (on the host, `lely` imports `personal`): a shared
-  devbox module (nvim, agentic.nvim, shell, the agent harnesses) plus a small
-  module per variant with what differs: tools (check what the work setup
-  needs, e.g. Artifactory's CLI), the agent and token, the egress allowlist,
-  the managed settings (models), and the workspace paths it serves. Adding a
-  variant should be one new module and one entry in a list, not edits across
-  the scripts.
-- Context from the workspace: each work variant names its paths (lely:
-  `~/git/lely`, the path `gitconfig`'s `includeIf` already uses) or a marker
-  in the project; anything unclaimed is personal. An override only towards
-  work, never from one work variant to another. Check the resolved path, so a
-  symlink can't hide a work folder; a work forge in the git remotes is a
-  second sign.
-- A box refuses other variants' workspaces: the script stops with an error
-  before starting the personal box on work code, or one work variant's box on
-  another's (their contracts and tokens may differ), so it never mounts the
-  code.
-- Model token: a container gets only its context's, never both, and nothing
-  else (see the Copilot item below). Work: a token of the work GitHub account
-  in `COPILOT_GITHUB_TOKEN`; for Claude the company's key or Bedrock variables
-  (`CLAUDE_CODE_USE_BEDROCK`). Personal: `CLAUDE_CODE_OAUTH_TOKEN` from
-  `claude setup-token`, and my own GitHub token.
-- Egress: each work variant's allowlist names only its own endpoints, so a
-  wrong setting fails to connect instead of sending code out.
-- Models: the work org's Copilot policy decides which models the work account
-  gets (Claude models through Copilot too). Claude Code: managed settings
-  (`/etc/claude-code/managed-settings.json`, in the image or bind-mounted) pin
-  `model` and may limit the picker (`availableModels`; check). Copilot CLI:
-  `--model`, or `model` in its config.
-- Show it: `config/claude/statusline.sh`, the bash prompt and agentic.nvim's
-  window show the variant's name (PERSONAL, LELY, …) inside the container.
-
-### 2026-11-17 · Copilot CLI in the container
-
-What we build for agents only pays off at work once Copilot CLI runs there, as
-work code goes to Copilot. It's installed in the dev-container with Claude (see
-above). Its token is the one secret the container would hold, against the
-no-secrets rule. Options:
-
-- A narrow token: a fine-grained token of the work GitHub account with only
-  the "Copilot Requests" permission (check that Copilot CLI takes one), in
-  `COPILOT_GITHUB_TOKEN`. Leaked, it spends Copilot requests but reaches no
-  code. On the host from sops through `nixfiles-secrets`, passed in by
-  `bin/nix-devcontainer.sh` as an environment variable or bind-mounted file,
-  like the per-workspace bash history mount there, so a rebuild costs nothing.
-- No token inside: a proxy on the host adds it to requests on their way out,
-  as Docker Sandboxes do with the provider credential. Check whether Copilot
-  CLI can go through such a proxy without TLS interception.
-
-The same choice for Claude's token.
+A container per project for the agent and me: goals, decisions, open questions
+and plan in `docs/devbox.md`. Read it before working on this, and keep it
+current: what gets built turns from plan into how it works. Next: step 1 of its
+plan, host config on a switch only.
 
 ## Next
 
@@ -298,7 +68,7 @@ start from a list instead of the raw diff.
   of results in trouble.nvim" below), and I work through it beside the diff
   (see "GitLab/GitHub reviews in nvim" below, where my comments go back to the
   forge). Claude Code's `/code-review` covers bugs (check its output format);
-  work code goes to Copilot only (see "Which model may see what" in Now).
+  work code goes to Copilot only (see "Variants" in `docs/devbox.md`).
 - Cheap first: what a machine can say without judgement. The request's
   intent in a few lines, changes unrelated to it, size, files touched that
   usually aren't, duplication of code that already exists, tests missing for
@@ -317,9 +87,9 @@ start from a list instead of the raw diff.
 
 Claude ran stylua and rumdl on the agent-review specs, but no Lua analyzer;
 lua-language-server's check then found 10 real warnings (fixed). Make linting
-something the agent can't skip. Moved below the sandbox and Copilot
-(2026-11-17); once the agents run in the dev-container, the tools come from its
-toolchain and the hook runs there.
+something the agent can't skip. Moved below the devbox (2026-11-17); once the
+agents run in the dev-container, the tools come from its toolchain and the hook
+runs there.
 
 - Rule: the proposal in `/tmp/claude-1000/nixfiles/config/claude/CLAUDE.md`
   replaces the Markdown linter rule with one for every formatter and
@@ -344,11 +114,11 @@ toolchain and the hook runs there.
   real warnings. The `.luarc.json` may fix that; see also the language
   servers item in Inbox.
 
-### 2026-11-19 · How I take in changes from Claude and Copilot
+### 2026-12-01 · How I take in changes from Claude and Copilot
 
-To explore (2026-11-17), after the sandbox and Copilot in Now: the agent works
-in a git worktree of its own, on its own branch, so its work arrives as a real
-merge request instead of unstaged changes in my tree.
+To explore (2026-11-17), after the devbox in Now: the agent works in a git
+worktree of its own, on its own branch, so its work arrives as a real merge
+request instead of unstaged changes in my tree.
 
 - A script on the host (or `bin/nix-devcontainer.sh` with a flag) creates the
   worktree (`git worktree add ../<repo>-<task> -b agent/<task>`) and opens the
@@ -368,10 +138,9 @@ merge request instead of unstaged changes in my tree.
   main `.git` at the same path, or use `worktree.useRelativePaths` (git 2.48+;
   check).
 - Security: a writable shared `.git` lets the agent plant hooks or config
-  (`core.fsmonitor`, `core.hooksPath`, aliases) that run on the host at my
-  next git command in that repo. Keep the main `.git` read-only in the
-  container and commit from the host, or check what git guards itself
-  (`safe.directory` checks ownership only).
+  that run on the host at my next git command in that repo. What the devbox
+  does about it: "git in a shared checkout" in `docs/devbox.md`; check that it
+  holds for a worktree, which has a `commondir` of its own.
 
 The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
 `claude-take` (`config/bash/claude.sh`), didn't work well. Easy path first
@@ -460,12 +229,13 @@ The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
   refuses to write anyway, so `claude.sh` stays for those.
 - nixfiles caveat: its configs are linked live (`config/bashrc`,
   `config/nvim`), so an edit there runs outside the sandbox at my next shell
-  or nvim start, before I've reviewed it.
+  or nvim start, before I've reviewed it. Step 1 of the devbox's plan ends
+  that.
 
 Goal: one setup, done once, that serves Claude Code and Copilot CLI alike (see
-"Copilot CLI in the container" in Now). The agent may write in the project,
-as long as I can read every change and accept or reject it per line, per
-hunk, per file or all at once. Its experiments still stay in `/tmp`.
+the devbox in Now). The agent may write in the project, as long as I can read
+every change and accept or reject it per line, per hunk, per file or all at
+once. Its experiments still stay in `/tmp`.
 
 Inspiration: smnatale/coderabbit.nvim. It runs the CodeRabbit CLI (`cr`) on
 uncommitted changes, committed ones, or both (`review.type`, against
@@ -498,8 +268,8 @@ accepted.
   which gitsigns' `preview_hunk_inline` partly gives.
 - Keep the agent's changes apart from mine: start from a clean tree (commit or
   stash first), or the worktree above.
-- Enforce "staged means I accepted it" for every agent: `.git` read-only in
-  the container (see the worktree's security point above).
+- "Staged means I accepted it" stays a rule: `.git` is writable in the devbox
+  so I can stage there, and the agent shares it (decided 2026-12-01).
 - Or as git conflicts: the agent writes conflict markers, I pick a side with
   git-conflict.nvim (see its item below).
 - The other way round, the agent reviewing my changes: coderabbit.nvim with
@@ -550,8 +320,8 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     the switch, as `permissions.disableBypassPermissionsMode` is
     `"disable"` (tried 2026-11-19: agentic shows "rejected because of
     internal error"). That setting also blocks
-    `--dangerously-skip-permissions`; revisit for the box, see "Inside, the
-    agent may skip its own prompts" in Now. CLAUDE.md, `TODO.md` and memory
+    `--dangerously-skip-permissions`; the box gets settings of its own
+    ("Agent config" in `docs/devbox.md`). CLAUDE.md, `TODO.md` and memory
     load as in the CLI (checked 2026-11-19). Effort: the adapter takes the
     starting level from a top-level `effortLevel` only, not from
     `modelSettings`, so ours (`high` for Opus) doesn't reach it; it falls
@@ -587,7 +357,12 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     its `file_types`, in `config/nvim/lua/plugins/markdown.lua`). Sessions
     start in auto mode. `/` commands don't work from its prompt (`/effort
     high` reached Claude as plain text, 2026-11-19); fine, effort goes
-    through `<leader>ae`. Files go in through agentic's own `@` picker or a
+    through `<leader>ae`. It may have been the session's first prompt, which
+    agentic sends with an extra block after it (its source); try one later in a
+    session. Usage: the chat's winbar shows context used and the session's
+    cost at API prices; plan limits don't come through, as the adapter drops
+    `rate_limit_event` and sends none (its source, 2026-12-01). Files go in
+    through agentic's own `@` picker or a
     `<leader>yr` reference. Left: try the keys; check that the `@` picker
     works beside blink.cmp (it didn't once, cause not pinned down;
     agentic's README turns blink off in `AgenticInput` for that);
@@ -809,47 +584,13 @@ and so matches `TEST` in `TEST_CASE`, before treesitter can tell it isn't a
 comment. The leftover remnants hint at a glyph that nvim and the terminal draw
 at different widths (the container forces `TERM=xterm-256color`).
 
-### 2026-10-15 · nvim plugins through nix
-
-Install plugins from nixpkgs-unstable instead of lazy.nvim's git clones. Either
-way: nix decides what exists (plugins, store paths, per-profile flags, via the
-generated `nix_languages.lua`); Lua keeps all behaviour, simple opts too, and
-stays a linked `config/nvim`. Language plugins (rustaceanvim, SchemaStore.nvim)
-could go in `languages.<name>.plugins`. Drop `build` in `blink.cmp.lua` and the
-rust toolchain in `nvim.nix`. nixpkgs' nvim-treesitter already follows `main`.
-Not nixvim/nvf (config in nix); nixCats-nvim is the same idea as a framework.
-
-1. **Decide first: keep lazy.nvim, or drop it in the same move.** Once nix
-   installs the plugins, lazy.nvim mostly just loads them. Dropping it can
-   also be split off into its own item, but decide here, before building
-   anything lazy-specific.
-   - **With lazy.nvim:** keep the per-topic specs in
-     `config/nvim/lua/plugins/`. `home/modules/nvim.nix` builds a `linkFarm`
-     keyed by lazy's plugin name (repo basename or `name`: `catppuccin`,
-     `blink.cmp`; the nixpkgs attrs differ: `catppuccin-nvim`, `blink-cmp`),
-     next to `NVIM_NIX_RUNTIME`. `init.lua` points lazy's
-     `dev = { path, patterns = { "" }, fallback = true }` at it, so plugins
-     not in nix yet still clone. `neotest-testmate` stays a `dir =` plugin.
-   - **Without lazy.nvim:** nix puts its plugins on the packpath
-     (`pack/nix/{start,opt}`), and plugins not in nix come from nvim 0.12's
-     own `vim.pack`. Move to nvim's standard layout: `plugin/` for setup,
-     `lua/` for modules, `lsp/<server>.lua` for server configs,
-     `after/ftplugin/<ft>.lua` per filetype. Open: start LSP from
-     `after/ftplugin` per filetype, or generically with `vim.lsp.enable` over
-     the servers in `nix_languages.lua`. Lazy-loading by hand where it
-     matters (`opt` + `packadd` on an event or key; lz.n if that grows).
-     What the lazy specs do now (`keys`, `opts`, `dependencies`, `ft`/`cmd`
-     triggers) moves into plain Lua. The language support in
-     `home/modules/languages/` (`languages.<name>.packages`, the generated
-     manifest, `NVIM_NIX_RUNTIME`) changes with it.
-
 ### 2026-10-07 · tmux plugins through nix
 
 Replace tpm (`~/.tmux/plugins`) with nix-installed plugins, with the same split
-as the nvim item: `config/tmux/tmux.conf` stays a linked file (all `@options`
-and behaviour, reloadable with `source-file`). Nix writes one
-`run-shell <plugin>.rtp` line per plugin to
-`~/.local/share/tmux-nix/plugins.conf`, which `tmux.conf` sources with
+as nvim's ("nvim's plugins through Nix" in `docs/devbox.md`):
+`config/tmux/tmux.conf` stays a linked file (all `@options` and behaviour,
+reloadable with `source-file`). Nix writes one `run-shell <plugin>.rtp` line per
+plugin to `~/.local/share/tmux-nix/plugins.conf`, which `tmux.conf` sources with
 `source-file -q` where tpm's `run` is now. Not home-manager's `programs.tmux`:
 config in nix strings, tmux-sensible on top unless `sensibleOnTop = false`, and
 its `tmux.conf` clashes with the linked `config/tmux` directory. nixpkgs has
@@ -986,26 +727,16 @@ To look into, to make it a proper plugin:
   LICENSE, the minimum nvim version, tagged releases with a changelog (maybe
   luarocks), and lint in CI (stylua, lua-language-server type checks).
 
-### 2026-10-16 · `install.sh`: skip the switch when nothing changed
+### 2026-12-01 · `install.sh`: reword its last line
 
-Now that `bin/nix-devcontainer.sh` keeps the container, it still runs
-`install.sh` on every start, and `hm_switch` (`lib/nix.sh`) runs a full
-`home-manager switch` each time. Skip it when the profile is already current.
-Either in `install.sh`: compare the store path of the profile's activation
-package (`nix eval --raw` of `homeConfigurations.<profile>.activationPackage`,
-an evaluation without a build) with the active Home Manager generation (check
-where it keeps that link on this setup). Or in `nix-devcontainer.sh`: skip
-`install.sh` for a reused container, if `devcontainer up`'s JSON output tells a
-reused container from a new one (check). The first also covers a changed
-nixfiles checkout.
-
-Also its last line, "Done. Open a new shell, then rebuild with:
-'nix-switch.sh'", reads as two required steps. No rebuild is needed: `hm_switch`
-already activated the profile; `nix-switch.sh` is for later changes. In the
-container, `nix-devcontainer.sh` already drops into a new shell. Open: on a
-fresh host, the shell that ran `install.sh` lacks the new PATH and bashrc, so
-"open a new shell" may still be needed there. Check, then reword it, or leave it
-out where it isn't needed.
+"Done. Open a new shell, then rebuild with: 'nix-switch.sh'" reads as two
+required steps. No rebuild is needed: `hm_switch` already activated the profile;
+`nix-switch.sh` is for later changes. In the container, `nix-devcontainer.sh`
+already drops into a new shell. Open: on a fresh host, the shell that ran
+`install.sh` lacks the new PATH and bashrc, so "open a new shell" may still be
+needed there. Check, then reword it, or leave it out where it isn't needed.
+(Skipping the switch when nothing changed is in `docs/devbox.md`, "Starting a
+box".)
 
 ### 2026-10-16 · Completion for `bin/nix-devcontainer.sh`
 
@@ -1076,15 +807,19 @@ Alternative to tmux as the multiplexer: nvim with `:terminal` buffers for
 shells, and its sessions for layout. One less layer and one set of keys, but
 shells die with nvim.
 
-### 2026-10-04 · Pasting host → container only works with Ctrl+Shift+V
+### 2026-12-01 · Pasting host → container only works with Ctrl+Shift+V
 
 (the terminal's own paste), not with nvim's `p` or the middle mouse button. By
 design for now: without wl-copy/xclip, `config/nvim/lua/options/clipboard.lua`
-copies through OSC 52 but serves `+`/`*` pastes from register 0, because
+copies through OSC 52 but serves `+`/`*` pastes from register 0, because most
 terminals refuse OSC 52 reads. With `mouse` on, a middle click goes to nvim,
 which pastes `*`; Shift+middle click is the terminal's own primary paste.
-Options: bind-mount the Wayland socket and add wl-clipboard in the container, or
-let tmux answer OSC 52 reads.
+
+The two options so far let the agent in the devbox read the host's clipboard, so
+they're out: bind-mounting the Wayland socket (with wl-clipboard), or OSC 52
+reads answered by tmux ("Starting a box" in `docs/devbox.md`). Left: Ghostty
+asking me per read ("Ghostty" below), if tmux can pass the read on
+(`get-clipboard request`; check). Or leave it.
 
 ### 2026-10-03 · fzf bash completion after any command
 
@@ -1092,57 +827,103 @@ let tmux answer OSC 52 reads.
 `tmux source-file`. Goal: path completion after any command, and bash completion
 for tmux.
 
-### 2026-11-11 · Mermaid diagrams inline in nvim
+### 2026-12-01 · Ghostty, for Mermaid diagrams and pictures in nvim
 
 For now live-preview.nvim (`<leader>vp`, in
-`config/nvim/lua/plugins/markdown.lua`) shows Markdown with its Mermaid
-diagrams in the browser, on the host only. In a container it can't open a
-browser, and its server listens on the container's `127.0.0.1` (reachable from
-the host only with `--network=host`, as work containers have; else
-`address = "0.0.0.0"` and a published port). Find the nicest way to see them
-in nvim itself, which also covers the container:
+`config/nvim/lua/plugins/markdown.lua`) shows Markdown with its Mermaid diagrams
+in the browser, on the host only. In a container it can't open a browser, and
+its server listens on the container's `127.0.0.1` (reachable from the host only
+with `--network=host`, as work containers have; not at all in the devbox). Find
+the nicest way to see them in nvim itself, which also covers the container.
 
-- Images in the buffer: snacks.nvim's `image` module renders ```` ```mermaid ````
-  blocks where they sit, through `mmdc` (mermaid-cli); diagram.nvim (3rd, on
-  image.nvim) does Mermaid, PlantUML, D2 and gnuplot. Both need the Kitty
-  graphics protocol, which Alacritty lacks: kitty, Ghostty or WezTerm instead,
-  and `allow-passthrough on` in `config/tmux/tmux.conf`. image.nvim's
-  ueberzugpp backend works in any terminal, but on Wayland only for some
-  compositors, and it misplaces images in tmux.
-- Text in the buffer: the `mermaid-ascii` CLI draws flowcharts and sequence
-  diagrams as ASCII; no plugin known, a keymap could pipe the block under the
-  cursor into a float.
-- Check whether Alacritty has gained a graphics protocol by then.
+Pictures need a terminal with the Kitty graphics protocol. Alacritty lacks it
+(check whether 0.17 still does); Ghostty (1.4.0 in nixpkgs) has it, and so do
+kitty and WezTerm. From source and docs, nothing tried. A switch to Ghostty
+touches:
+
+- The package: the nixGL wrapper of `home/modules/alacritty.nix`, and alacritty
+  in "Smoke test" above.
+- `config/alacritty/alacritty.toml`: font and theme, the tmux start, and the
+  CSI-u codes that let Ctrl-Shift-letter through. Ghostty may not need those
+  (check, with tmux's extended keys). `README.md` names Alacritty for both.
+- tmux's `allow-passthrough`, off by default. `on` lets every program in the
+  pane send escape codes to the terminal around tmux, so set it on the pane
+  that needs it only (`tmux set-option -p`).
+- Ghostty's own limits, for the devbox: `clipboard-read` is `ask` by default
+  (`deny` is safer), and `clipboard-write` `allow`, which `clipboard.lua` needs.
+  Leave `title-report` off. Through the Kitty protocol a program can name a file
+  for Ghostty to load, which is then one on the host: only shown, but check for
+  a way to turn that off. `image-storage-limit = 0` turns off all pictures.
+
+Then in nvim:
+
+- snacks.nvim's `image` module (proposed) draws pictures and Mermaid blocks
+  where they sit, and supports Ghostty. It needs ImageMagick, and for Mermaid
+  `mmdc` (mermaid-cli, in nixpkgs), which starts Chromium. In the devbox:
+  - It doesn't see the host's tmux or Ghostty: `TMUX` isn't set, and tmux
+    answers for the terminal. `SNACKS_TMUX=true` and `SNACKS_GHOSTTY=true`
+    force both.
+  - It sends a picture's path, which Ghostty can't open on the host.
+    `SNACKS_SSH=true` makes it send the bytes.
+  - Chromium's sandbox wants the user namespaces the box's seccomp profile
+    denies, so `mmdc` needs `--no-sandbox` there.
+- diagram.nvim (3rd, on image.nvim) does Mermaid, PlantUML, D2 and gnuplot, also
+  over the Kitty protocol. image.nvim's ueberzugpp backend works in any
+  terminal, but on Wayland only for some compositors, and it misplaces images in
+  tmux.
+- Text in the buffer: the `mermaid-ascii` CLI (not in nixpkgs) draws flowcharts
+  and sequence diagrams as ASCII; no plugin known, a keymap could pipe the block
+  under the cursor into a float. Needs neither Ghostty nor passthrough.
 
 ### 2026-11-14 · nvim plugins to evaluate
 
 - snacks.nvim (folke): a bundle of small modules (picker, image, notifier,
   dashboard, words, …), each enabled on its own. Its `image` module is a
-  candidate for "Mermaid diagrams inline in nvim" above, its `words` for the
-  `]]`/`[[` wish in "nvim wishes" in Next; its picker overlaps fzf-lua.
+  candidate for "Ghostty, for Mermaid diagrams and pictures in nvim" above, its
+  `words` for the `]]`/`[[` wish in "nvim wishes" in Next; its picker overlaps
+  fzf-lua.
 - nvim-hlslens: match index next to search results.
 - blink-ripgrep.nvim: blink.cmp source with words from the whole project.
 - treesj: split/join on treesitter nodes; overlaps mini.splitjoin.
 - tiny-inline-diagnostic.nvim: nicer inline diagnostics.
 - nvim-chainsaw: insert and remove log statements.
 
+### 2026-12-01 · nvim without lazy.nvim
+
+Once Nix brings the plugins ("nvim's plugins through Nix" in `docs/devbox.md`),
+lazy.nvim mostly just loads them. It stays for now, as the rewrite isn't needed
+for the devbox. Dropping it is possible later, from the same directory of
+plugins, and changes all plugin files:
+
+- Nix puts the plugins on the packpath (`pack/nix/{start,opt}`), and the config
+  moves to nvim's standard layout: `plugin/` for setup, `lua/` for modules,
+  `lsp/<server>.lua` for server configs, `after/ftplugin/<ft>.lua` per filetype.
+- Open: start LSP from `after/ftplugin` per filetype, or generically with
+  `vim.lsp.enable` over the servers in `nix_languages.lua`.
+- Lazy-loading by hand where it matters (`opt` and `packadd` on an event or key;
+  lz.n if that grows). What the specs do now (`keys`, `opts`, `dependencies`,
+  `ft`, `cmd`) moves into plain Lua.
+- The language support in `home/modules/languages/` changes with it. With or
+  without lazy.nvim, language plugins (rustaceanvim, SchemaStore.nvim) could go
+  in `languages.<name>.plugins`.
+
 ### 2026-11-03 · nvim's own catppuccin instead of the plugin
 
 nvim 0.12 ships `colors/catppuccin.vim` in `$VIMRUNTIME` (Latte for
-`background=light`, Mocha for dark), so `:colorscheme catppuccin` works
-without catppuccin/nvim (`config/nvim/lua/plugins/catppuccin.lua`). Do we
-still need the plugin? The bundled one is a port of Vim's (Colortemplate,
-vim/colorschemes) and covers the core groups only: syntax, UI, diff, `Pmenu*`,
-quickfix, markdown. It has no treesitter `@` groups, no `Diagnostic*` or LSP
-groups, none of the integrations we turn on (gitsigns, dap, noice, which-key,
-flash, navic, indent-blankline, …), no other flavours and no options (our
-italic virtual text, underlined diagnostics); those fall back to nvim's default
-links. Also on the plugin: `lualine.lua` reads `catppuccin.palettes.mocha`,
-and `dap.lua` copies colours from its dap integration. With both installed the
-plugin wins (`g:colors_name` is `catppuccin-mocha`). To check: disable the
-plugin and compare C++, Lua and Nix files with diagnostics, a diff and the dap
-UI; keep the plugin if the gaps show. One plugin fewer to package in "nvim
-plugins through nix" in Next.
+`background=light`, Mocha for dark), so `:colorscheme catppuccin` works without
+catppuccin/nvim (`config/nvim/lua/plugins/catppuccin.lua`). Do we still need the
+plugin? The bundled one is a port of Vim's (Colortemplate, vim/colorschemes) and
+covers the core groups only: syntax, UI, diff, `Pmenu*`, quickfix, markdown. It
+has no treesitter `@` groups, no `Diagnostic*` or LSP groups, none of the
+integrations we turn on (gitsigns, dap, noice, which-key, flash, navic,
+indent-blankline, …), no other flavours and no options (our italic virtual text,
+underlined diagnostics); those fall back to nvim's default links. Also on the
+plugin: `lualine.lua` reads `catppuccin.palettes.mocha`, and `dap.lua` copies
+colours from its dap integration. With both installed the plugin wins
+(`g:colors_name` is `catppuccin-mocha`). To check: disable the plugin and
+compare C++, Lua and Nix files with diagnostics, a diff and the dap UI; keep the
+plugin if the gaps show. One plugin fewer in "nvim's plugins through Nix" in
+`docs/devbox.md`.
 
 ### 2026-10-04 · Code-aware spell checker in nvim
 
