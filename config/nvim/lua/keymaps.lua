@@ -85,37 +85,26 @@ keymap("n", "<leader>vh", "<CMD>checkhealth<CR>", { desc = "View health" })
 keymap("n", "<leader>vl", "<CMD>Lazy<CR>", { desc = "View lazy" })
 keymap("n", "<leader>vm", "<CMD>messages<CR>", { desc = "View messages" })
 
--- Yank: copy a `path:line` reference for pointing an agent at code (copy_reference.lua)
-keymap(
-    "n",
-    "<leader>yr",
-    function() require("copy_reference").copy_cursor() end,
-    { desc = "Yank reference (path:line)" }
-)
-keymap(
-    "n",
-    "<leader>yR",
-    function() require("copy_reference").copy_cursor({ full_path = true }) end,
-    { desc = "Yank reference, full path (path:line)" }
-)
+-- Yank: copy a `path:line` reference for pointing an agent at code (copy_reference.lua).
+keymap("n", "<leader>yl", function() require("copy_reference").copy_cursor() end, { desc = "Yank line (path:line)" })
 keymap(
     "x",
-    "<leader>yr",
+    "<leader>yl",
     function() require("copy_reference").copy_selection() end,
-    { desc = "Yank reference (path:first-last)" }
+    { desc = "Yank lines (path:first-last)" }
 )
-keymap(
-    "x",
-    "<leader>yR",
-    function() require("copy_reference").copy_selection({ full_path = true }) end,
-    { desc = "Yank reference, full path (path:first-last)" }
-)
-keymap("n", "<leader>yf", function() require("copy_reference").copy_file() end, { desc = "Yank file path" })
 keymap(
     "n",
-    "<leader>yF",
+    "<leader>yf",
+    function() require("copy_reference").copy_function() end,
+    { desc = "Yank function (path:line name)" }
+)
+keymap("n", "<leader>yp", function() require("copy_reference").copy_file() end, { desc = "Yank path of file" })
+keymap(
+    "n",
+    "<leader>yP",
     function() require("copy_reference").copy_file({ full_path = true }) end,
-    { desc = "Yank full file path" }
+    { desc = "Yank full path of file" }
 )
 keymap("n", "<leader>yd", function() require("copy_reference").copy_directory() end, { desc = "Yank directory path" })
 keymap(

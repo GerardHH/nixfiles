@@ -143,7 +143,7 @@ runs there.
   real warnings. The `.luarc.json` may fix that; see also the language
   servers item in Inbox.
 
-### 2026-12-01 · How I take in changes from Claude and Copilot
+### 2026-12-02 · How I take in changes from Claude and Copilot
 
 To explore (2026-11-17), after the devbox in Now: the agent works in a git
 worktree of its own, on its own branch, so its work arrives as a real merge
@@ -308,15 +308,17 @@ accepted.
   `vim.diagnostic.set` under its own namespace. Check whether coderabbit.nvim
   can take another CLI (`cli.binary`, `cli.extra_args`; it parses `cr`'s
   output, so likely not), else a small plugin of our own.
-- Pointing the agent at code: `<leader>yr` copies `path/from/root:42`, or
+- Pointing the agent at code: `<leader>yl` copies `path/from/root:42`, or
   `:42-58` for a visual range (`config/nvim/lua/copy_reference.lua`, git
   root else the cwd; the root the status line in "nvim wishes" below can
-  reuse); `<leader>yf` the file's path alone, `<leader>yd` its directory;
-  `<leader>yR`, `<leader>yF` and `<leader>yD` the same with the absolute
-  path. Maybe: the selection as a fenced code
-  block with the language from `filetype` (```` ```cpp ````; a small map
-  where names differ, e.g. `sh` → `bash`), the reference above it, on
-  another `<leader>y` key.
+  reuse); `<leader>yf` the function around the cursor as `path:42 Class::name`
+  (treesitter; tried on C++, Lua, Python, bash, Nix and Rust);
+  `<leader>yp` the file's path alone, `<leader>yd` its directory, and
+  `<leader>yP`, `<leader>yD` the same absolute. Maybe: the selection as a
+  fenced code block with the language from `filetype` (```` ```cpp ````; a
+  small map where names differ, e.g. `sh` → `bash`), the reference above it,
+  on another `<leader>y` key. Maybe also references to a function's
+  parameter or a variable (explored 2026-12-02, not built).
 
 Instead of or on top of that, approval per edit as it happens, from nvim:
 
@@ -392,7 +394,7 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     cost at API prices; plan limits don't come through, as the adapter drops
     `rate_limit_event` and sends none (its source, 2026-12-01). Files go in
     through agentic's own `@` picker or a
-    `<leader>yr` reference. Left: try the keys; check that the `@` picker
+    `<leader>yl` reference. Left: try the keys; check that the `@` picker
     works beside blink.cmp (it didn't once, cause not pinned down;
     agentic's README turns blink off in `AgenticInput` for that);
     `:checkhealth agentic`; then real rounds beside the terminal CLI.
