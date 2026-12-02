@@ -60,6 +60,18 @@ Delete an item when it's done; git history keeps it.
   unused `targets.genericLinux.gpu`); `setAsDefaultBrowser` off while
   `mimeapps.list` is unmanaged.
 
+- 2026-12-02 · A switch doesn't reach shells already open: `config/bashrc:21`
+  puts `~/.nix-profile` resolved to its store path first on `PATH` (for
+  pre-commit, which rejects executables under `$HOME`), so open shells keep the
+  old generation's programs (bit us: the fixed Claude Code after the bwrap fix
+  only ran from new shells). Goal: open shells pick up a switch. Ideas: swap
+  the stale store path for the current one in `PROMPT_COMMAND` (a `readlink`
+  per prompt); a stable link outside `$HOME` (none exists:
+  `/nix/var/nix/profiles/per-user/$USER` is missing, Home Manager's profiles
+  are in `~/.local/state/nix/profiles`), if pre-commit checks the path as
+  found rather than resolved (check its `exe_exists`); or tell pre-commit
+  where node is instead.
+
 ## Now
 
 ### 2026-12-01 · Devbox
