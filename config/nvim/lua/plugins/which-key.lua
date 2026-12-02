@@ -34,7 +34,7 @@ return {
             { "<leader>m", group = "Bookmark", mode = { "n", "o", "v", "x" } },
             { "<leader>n", group = "Noice", mode = { "n", "o", "v", "x" } },
             { "<leader>o", group = "Operator", mode = { "n", "o", "v", "x" } },
-            { "<leader>r", group = "Run", mode = { "n", "o", "v", "x" } },
+            { "<leader>r", group = "Reference", mode = { "n", "o", "v", "x" } },
             { "<leader>t", group = "Test", mode = { "n", "o", "v", "x" } },
             { "<leader>v", group = "View", mode = { "n", "o", "v", "x" } },
             {
@@ -43,7 +43,6 @@ return {
                 mode = "n",
                 expand = function() return require("which-key.extras").expand.win() end,
             },
-            { "<leader>y", group = "Yank", mode = { "n", "o", "v", "x" } },
         },
     },
 }

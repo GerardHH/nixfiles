@@ -85,31 +85,41 @@ keymap("n", "<leader>vh", "<CMD>checkhealth<CR>", { desc = "View health" })
 keymap("n", "<leader>vl", "<CMD>Lazy<CR>", { desc = "View lazy" })
 keymap("n", "<leader>vm", "<CMD>messages<CR>", { desc = "View messages" })
 
--- Yank: copy a `path:line` reference for pointing an agent at code (copy_reference.lua).
-keymap("n", "<leader>yl", function() require("copy_reference").copy_cursor() end, { desc = "Yank line (path:line)" })
+-- Reference: copy a `path:line` reference for pointing an agent at code (copy_reference.lua).
+keymap(
+    "n",
+    "<leader>rl",
+    function() require("copy_reference").copy_cursor() end,
+    { desc = "Reference line (path:line)" }
+)
 keymap(
     "x",
-    "<leader>yl",
+    "<leader>rl",
     function() require("copy_reference").copy_selection() end,
-    { desc = "Yank lines (path:first-last)" }
+    { desc = "Reference lines (path:first-last)" }
 )
 keymap(
     "n",
-    "<leader>yf",
+    "<leader>rf",
     function() require("copy_reference").copy_function() end,
-    { desc = "Yank function (path:line name)" }
+    { desc = "Reference function (path:line name)" }
 )
-keymap("n", "<leader>yp", function() require("copy_reference").copy_file() end, { desc = "Yank path of file" })
+keymap("n", "<leader>rp", function() require("copy_reference").copy_file() end, { desc = "Reference path of file" })
 keymap(
     "n",
-    "<leader>yP",
+    "<leader>rP",
     function() require("copy_reference").copy_file({ full_path = true }) end,
-    { desc = "Yank full path of file" }
+    { desc = "Reference full path of file" }
 )
-keymap("n", "<leader>yd", function() require("copy_reference").copy_directory() end, { desc = "Yank directory path" })
 keymap(
     "n",
-    "<leader>yD",
+    "<leader>rd",
+    function() require("copy_reference").copy_directory() end,
+    { desc = "Reference directory path" }
+)
+keymap(
+    "n",
+    "<leader>rD",
     function() require("copy_reference").copy_directory({ full_path = true }) end,
-    { desc = "Yank full directory path" }
+    { desc = "Reference full directory path" }
 )
