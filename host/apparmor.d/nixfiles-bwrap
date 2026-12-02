@@ -1,0 +1,24 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Give nixpkgs' bwrap, the one Claude Code's nix wrapper puts on its PATH, a
+# profile of its own so it is not transitioned into
+# /etc/apparmor.d/unprivileged_userns, which denies every capability inside
+# the namespace. Same pattern Ubuntu ships for Chrome and Steam.
+# See host/README.md for the reasoning and the trade-off.
+#
+# Named nixfiles_bwrap, not bwrap: Ubuntu 26.04's
+# /etc/apparmor.d/bwrap-userns-restrict declares a profile named bwrap, and
+# AppArmor keeps one profile per name, so the two replaced each other.
+# Attached to the nix store only, as Ubuntu's covers /usr/bin/bwrap.
+#
+# Unconfined rather than Ubuntu's stricter pattern (children stacked under
+# unpriv_bwrap, all capabilities denied): Claude Code's apply-seccomp helper
+# runs inside bwrap and creates a nested user namespace, which needs
+# CAP_SYS_ADMIN there. Under Ubuntu's profile it fails with "write
+# /proc/self/setgroups ... Permission denied".
+profile nixfiles_bwrap /nix/store/*-bubblewrap-*/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/nixfiles_bwrap>
+}

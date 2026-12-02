@@ -14,16 +14,15 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/log.sh"
 #shellcheck source=./paths.sh
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/paths.sh"
 
-# The AppArmor profile that lets bwrap keep its capabilities, and the binary it
-# is anchored to. AppArmor matches on an absolute path, so the profile targets
-# Ubuntu's bubblewrap package rather than whatever bwrap happens to be first on
-# PATH.
-NIXFILES_BWRAP_PATH="/usr/bin/bwrap"
-NIXFILES_BWRAP_PROFILE_SRC="${NIXFILES_HOST_DIR}/apparmor.d/bwrap"
-NIXFILES_BWRAP_PROFILE_DST="/etc/apparmor.d/bwrap"
+# The AppArmor profile that lets nixpkgs' bwrap keep its capabilities, the one
+# Claude Code's nix wrapper puts first on its PATH. Its own file name and
+# profile name: Ubuntu's bwrap-userns-restrict owns the name "bwrap" and
+# /usr/bin/bwrap.
+NIXFILES_BWRAP_PROFILE_SRC="${NIXFILES_HOST_DIR}/apparmor.d/nixfiles-bwrap"
+NIXFILES_BWRAP_PROFILE_DST="/etc/apparmor.d/nixfiles-bwrap"
 
 # Reports whether AppArmor strips capabilities from unprivileged user
-# namespaces, as Ubuntu 24.04 does by default.
+# namespaces, as Ubuntu does by default.
 # Returns:
 #   0 when the restriction is active, 1 otherwise.
 apparmor_restricts_userns() {
@@ -32,42 +31,52 @@ apparmor_restricts_userns() {
     [[ "$(cat -- "${sysctl}")" == "1" ]]
 }
 
-# Every bwrap an agent CLI might exec: Ubuntu's, plus whatever bubblewrap Nix
-# has realised in the store. Claude Code runs the store copy by absolute path,
-# so it never reaches PATH, and a check against /usr/bin/bwrap alone reports
-# success while every sandboxed command still fails.
+# Every nixpkgs bwrap realised in the store: Claude Code runs one of these
+# (its wrapper puts it on its own PATH only, so `command -v bwrap` never
+# finds it), and the profile attaches to all of them.
 # Outputs:
 #   Writes one executable path per line to stdout.
-bwrap_paths() {
-    local path
-    for path in "${NIXFILES_BWRAP_PATH}" /nix/store/*-bubblewrap-*/bin/bwrap; do
-        if [[ -x ${path} ]]; then
-            printf '%s\n' "${path}"
+nix_bwrap_paths() {
+    local bwrap_path
+    for bwrap_path in /nix/store/*-bubblewrap-*/bin/bwrap; do
+        if [[ -x ${bwrap_path} ]]; then
+            printf '%s\n' "${bwrap_path}"
         fi
     done
     return 0
 }
 
-# Reports whether bwrap can build the sandbox an agent CLI needs.
-# Tests the behaviour rather than looking for the profile file: the namespace
-# built here is the one Claude Code's sandbox builds, so this stays honest if
-# Ubuntu changes the mechanism again, where a test for the file would report
-# success while every command still failed.
-# Uses the absolute path rather than whatever is first on PATH, because the
-# AppArmor profile attaches to that path: testing anything else would report a
-# failure that installing the profile cannot fix.
-# Globals:
-#   NIXFILES_BWRAP_PATH - read
+# Reports whether the nixpkgs bwraps can build the sandbox Claude Code needs.
+# Tests the behaviour rather than looking for the profile file, so this stays
+# honest if Ubuntu changes the mechanism again. Two levels, as Claude Code
+# has: an outer sandbox with every namespace (loopback and mounts need
+# capabilities there), and inside it a nested user namespace, which Claude
+# Code's apply-seccomp helper creates (it writes /proc/self/setgroups, which
+# needs CAP_SYS_ADMIN in the outer one). The nested one is the same bwrap, so
+# it runs under the same profile, as apply-seccomp does.
 # Returns:
-#   0 when a full sandbox can be created, 1 otherwise.
+#   0 when every nixpkgs bwrap passes, 1 when one fails or none exists.
 bwrap_sandbox_works() {
-    local path found=0
-    while IFS= read -r path; do
+    local bwrap_path found=0
+    while IFS= read -r bwrap_path; do
         found=1
-        "${path}" --unshare-all --ro-bind / / --dev /dev -- true >/dev/null 2>&1 ||
+        "${bwrap_path}" --unshare-all --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
+            -- "${bwrap_path}" --unshare-user --ro-bind / / --dev /dev -- true \
+            >/dev/null 2>&1 ||
             return 1
-    done < <(bwrap_paths)
+    done < <(nix_bwrap_paths)
     ((found > 0))
+}
+
+# Reports whether the installed profile matches the repo's. Compares contents
+# rather than testing for the file, so an edit to the repo's copy shows up as
+# missing until it is applied again.
+# Globals:
+#   NIXFILES_BWRAP_PROFILE_SRC, NIXFILES_BWRAP_PROFILE_DST - read
+# Returns:
+#   0 when the installed file matches, 1 when it differs or is missing.
+bwrap_profile_installed() {
+    cmp --silent -- "${NIXFILES_BWRAP_PROFILE_SRC}" "${NIXFILES_BWRAP_PROFILE_DST}"
 }
 
 # Explains why bwrap cannot sandbox and how to fix it.
@@ -81,7 +90,7 @@ warn_missing_bwrap_profile() {
     warn "${1}"
     cat >&2 <<EOF
 
-  Agent CLIs sandbox their shell commands with bwrap. Ubuntu 24.04 sets
+  Agent CLIs sandbox their shell commands with bwrap. Ubuntu sets
   kernel.apparmor_restrict_unprivileged_userns=1, and a binary with no
   AppArmor profile of its own is transitioned into
   /etc/apparmor.d/unprivileged_userns, which opens with 'audit deny
@@ -91,12 +100,17 @@ warn_missing_bwrap_profile() {
 
     bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted
 
+  Ubuntu's own profile for /usr/bin/bwrap doesn't help: Claude Code runs
+  nixpkgs' bwrap, and Ubuntu's profile denies the commands bwrap starts the
+  capabilities Claude Code's apply-seccomp helper needs. Our profile,
+  ${NIXFILES_BWRAP_PROFILE_DST}, covers nixpkgs' bwrap.
+
   Claude Code is configured with failIfUnavailable and without
   allowUnsandboxedCommands, so there is no fallback: the sandbox failing
   means every shell command fails.
 
   Home Manager runs unprivileged and cannot write /etc/apparmor.d. Apply the
-  profile by hand, once per machine:
+  profile by hand, once per machine and after each change to it:
 
     ${NIXFILES_BIN_DIR}/host-setup.sh apply
 
@@ -104,44 +118,24 @@ warn_missing_bwrap_profile() {
 EOF
 }
 
-# Install bwrap if missing.
-# Globals:
-#   NIXFILES_BWRAP_PATH - read
-# Outputs:
-#   Writes progress to stdout.
-# Returns:
-#   0 when bwrap is installed and/or pressent; otherwise calls die and does not return.
-require_ubuntu_bubblewrap() {
-    if [[ -x ${NIXFILES_BWRAP_PATH} ]]; then
-        return 0
-    fi
-
-    log "Installing bubblewrap from apt"
-    sudo apt-get install --yes bubblewrap
-
-    [[ -x ${NIXFILES_BWRAP_PATH} ]] ||
-        die "apt installed bubblewrap but ${NIXFILES_BWRAP_PATH} is still missing."
-}
-
-# Installs the bwrap AppArmor profile and loads it.
+# Installs the nixpkgs bwrap AppArmor profile and loads it.
 # Globals:
 #   NIXFILES_BWRAP_PROFILE_SRC, NIXFILES_BWRAP_PROFILE_DST - read
 # Outputs:
 #   Writes progress to stdout.
 # Returns:
-#   0 when bwrap can sandbox afterwards; otherwise calls die and does not return.
+#   0 when bwrap can sandbox afterwards, or when there is no nixpkgs bwrap
+#   to test yet; otherwise calls die and does not return.
 apply_bwrap_profile() {
     if ! apparmor_restricts_userns; then
         log "AppArmor does not restrict user namespaces here; nothing to apply."
         return 0
     fi
 
-    if bwrap_sandbox_works; then
+    if bwrap_profile_installed && bwrap_sandbox_works; then
         log "bwrap already sandboxes; the profile is in place."
         return 0
     fi
-
-    require_ubuntu_bubblewrap
 
     [[ -r ${NIXFILES_BWRAP_PROFILE_SRC} ]] ||
         die "No profile to install at ${NIXFILES_BWRAP_PROFILE_SRC}."
@@ -151,7 +145,14 @@ apply_bwrap_profile() {
         -- "${NIXFILES_BWRAP_PROFILE_SRC}" "${NIXFILES_BWRAP_PROFILE_DST}"
 
     log "Loading the profile"
-    sudo apparmor_parser --replace --write-cache "${NIXFILES_BWRAP_PROFILE_DST}"
+    sudo apparmor_parser --replace --write-cache -- "${NIXFILES_BWRAP_PROFILE_DST}"
+
+    # On a fresh machine this may run before the first switch has put Claude
+    # Code, and with it nixpkgs' bwrap, in the store: nothing to test yet.
+    if [[ -z "$(nix_bwrap_paths)" ]]; then
+        log "No nixpkgs bwrap in the store yet; run 'host-setup.sh check' after the first switch."
+        return 0
+    fi
 
     bwrap_sandbox_works ||
         die "bwrap still cannot sandbox. Look for DENIED lines in: sudo dmesg | grep apparmor"
@@ -161,7 +162,7 @@ apply_bwrap_profile() {
 
 # Reports whether the bwrap fix is in place, explaining when it is not.
 # Globals:
-#   NIXFILES_BWRAP_PATH - read
+#   NIXFILES_BWRAP_PROFILE_SRC, NIXFILES_BWRAP_PROFILE_DST - read
 # Outputs:
 #   Writes an explanation to stderr when the sandbox is unavailable.
 # Returns:
@@ -169,15 +170,15 @@ apply_bwrap_profile() {
 bwrap_fix_ok() {
     apparmor_restricts_userns || return 0
 
-    if [[ ! -x ${NIXFILES_BWRAP_PATH} ]]; then
-        warn_missing_bwrap_profile "${NIXFILES_BWRAP_PATH} is not installed, so agent CLIs cannot sandbox."
+    if ! bwrap_profile_installed; then
+        warn_missing_bwrap_profile "${NIXFILES_BWRAP_PROFILE_DST} is missing or differs from ${NIXFILES_BWRAP_PROFILE_SRC}."
         return 1
     fi
 
-    local resolved
-    resolved="$(command -v bwrap || true)"
-    if [[ -n ${resolved} && ${resolved} != "${NIXFILES_BWRAP_PATH}" ]]; then
-        warn "bwrap on PATH resolves to ${resolved}, but the profile covers ${NIXFILES_BWRAP_PATH}."
+    # Runs during a switch too, possibly the first one, before Claude Code
+    # has brought nixpkgs' bwrap into the store.
+    if [[ -z "$(nix_bwrap_paths)" ]]; then
+        return 0
     fi
 
     if ! bwrap_sandbox_works; then

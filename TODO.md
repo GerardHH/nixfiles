@@ -47,8 +47,9 @@ Delete an item when it's done; git history keeps it.
 - 2026-12-02 · If Zen browser becomes my daily driver, automate its install.
   Now by hand: `flatpak` from apt, Flathub as a `--user` remote,
   `app.zen_browser.zen` installed `--user`; `bin/system-update.sh` updates it.
-  Options: the apt package in `host-setup.sh` (it installs bubblewrap the same
-  way, `lib/host.sh`) and remote and app as user steps there or in
+  Options: the apt package in `host-setup.sh` (`lib/host.sh` installed
+  bubblewrap that way until 2026-12-02; see its git history) and remote and
+  app as user steps there or in
   `install.sh`; or declare remote and app with nix-flatpak's Home Manager
   module (check its options and how it runs the install). Then also the
   default browser (`xdg-settings`, or `~/.config/mimeapps.list`, which

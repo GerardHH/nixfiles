@@ -27,8 +27,8 @@ picks up the checks `personal` declares.
 bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted
 ```
 
-**Cause:** Ubuntu 24.04 ships `kernel.apparmor_restrict_unprivileged_userns=1`.
-A binary with no AppArmor profile of its own is transitioned into
+**Cause:** Ubuntu ships `kernel.apparmor_restrict_unprivileged_userns=1`. A
+binary with no AppArmor profile of its own is transitioned into
 `/etc/apparmor.d/unprivileged_userns` when it creates a user namespace, and that
 profile opens with `audit deny capability` — all capabilities stripped inside.
 bwrap keeps its namespaces but loses `CAP_NET_ADMIN` and `CAP_SYS_ADMIN`, so it
@@ -36,8 +36,24 @@ can neither bring loopback up nor bind-mount. `config/claude/settings.json` sets
 `failIfUnavailable: true` and `allowUnsandboxedCommands: false`, so there is no
 fallback and every command dies.
 
-**Fix:** `host/apparmor.d/bwrap` grants bwrap `userns`, the pattern Ubuntu ships
-for Chrome and Steam.
+**Fix:** `host/apparmor.d/nixfiles-bwrap` grants nixpkgs' bwrap `userns`, the
+pattern Ubuntu ships for Chrome and Steam. That is the bwrap Claude Code runs:
+nixpkgs' `claude-code` wrapper puts its `bubblewrap` first on Claude Code's
+`PATH`. AppArmor matches the executable's path, so the profile attaches to
+`/nix/store/*-bubblewrap-*/bin/bwrap`, which also survives store paths changing
+on every update.
+
+Its name is `nixfiles_bwrap`, not `bwrap`, and it leaves `/usr/bin/bwrap` alone:
+Ubuntu 26.04's `/etc/apparmor.d/bwrap-userns-restrict` owns both. AppArmor keeps
+one profile per name, so our old profile, also named `bwrap`, and Ubuntu's
+replaced each other, whichever loaded last.
+
+Ubuntu's profile doesn't do for Claude Code: it runs everything bwrap starts
+under `unpriv_bwrap`, which denies all capabilities, and Claude Code's
+`apply-seccomp` helper creates a nested user namespace inside bwrap, which needs
+them. Every command then fails with
+`apply-seccomp: write /proc/self/setgroups … Permission denied`.
+`bwrap_sandbox_works` tests that nested namespace too.
 
 **Trade-off, accepted deliberately:** this re-opens unprivileged user namespaces
 for one binary. That kernel restriction exists because userns have been a
@@ -46,12 +62,8 @@ handing out namespaces, so anything that can exec it inherits the reach. Taken
 anyway: without it the sandbox does not run at all, and that sandbox is the only
 thing enforcing the `denyWrite` and network-allowlist rules against arbitrary
 shell commands. The `permissions.deny` list is per-tool and is not a substitute.
-
-**Gotcha:** AppArmor profiles are anchored to an absolute path. This one targets
-`/usr/bin/bwrap` from Ubuntu's `bubblewrap` package. If bwrap ever resolves to a
-nix-store path the profile silently stops applying, and the store path changes
-on every update — `check_bwrap_sandbox` warns when the bwrap first on PATH is
-not the anchored one.
+The commands bwrap starts keep that reach too; Ubuntu's stricter pattern takes
+it from them, but then Claude Code's sandbox doesn't run (above).
 
 ### udev / ZSA — Keymapp and Oryx reaching the keyboard
 
