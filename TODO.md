@@ -44,6 +44,22 @@ Delete an item when it's done; git history keeps it.
   message). Check whether `default_thought_level` wins over it, or the change
   never reaches `claude-agent-acp`.
 
+- 2026-12-02 · If Zen browser becomes my daily driver, automate its install.
+  Now by hand: `flatpak` from apt, Flathub as a `--user` remote,
+  `app.zen_browser.zen` installed `--user`; `bin/system-update.sh` updates it.
+  Options: the apt package in `host-setup.sh` (it installs bubblewrap the same
+  way, `lib/host.sh`) and remote and app as user steps there or in
+  `install.sh`; or declare remote and app with nix-flatpak's Home Manager
+  module (check its options and how it runs the install). Then also the
+  default browser (`xdg-settings`, or `~/.config/mimeapps.list`, which
+  exists unmanaged) and dropping the Firefox snap. Zen's settings in Nix
+  would need the zen-browser flake instead (tried 2026-12-02, evaluated, not
+  built): input on its `beta` branch following our nixpkgs and home-manager,
+  its `homeModules.beta` with `nixGL.enable`, which needs
+  `targets.genericLinux.nixGL.packages` set (that turns off Home Manager's
+  unused `targets.genericLinux.gpu`); `setAsDefaultBrowser` off while
+  `mimeapps.list` is unmanaged.
+
 ## Now
 
 ### 2026-12-01 · Devbox
