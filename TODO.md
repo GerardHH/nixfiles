@@ -314,11 +314,16 @@ accepted.
   reuse); `<leader>rf` the function around the cursor as `path:42 Class::name`
   (treesitter; tried on C++, Lua, Python, bash, Nix and Rust);
   `<leader>rp` the file's path alone, `<leader>rd` its directory, and
-  `<leader>rP`, `<leader>rD` the same absolute. Maybe: the selection as a
-  fenced code block with the language from `filetype` (```` ```cpp ````; a
-  small map where names differ, e.g. `sh` → `bash`), the reference above it,
-  on another `<leader>r` key. Maybe also references to a function's
-  parameter or a variable (explored 2026-12-02, not built).
+  `<leader>rP`, `<leader>rD` the same absolute; `<leader>rs` the symbol
+  under the cursor at its declaration, through the language server's go to
+  definition (else the cursor itself), as `path:3 x (argument of
+  Greeter::greet)`, `total (local in …)`, `Greeter::count_` (tried headless
+  with clangd, lua_ls, pyright and nixd). Without a server a use in a body
+  reads `(in …)`, as treesitter can't tell where it was declared;
+  treesitter's `locals` queries could, if that proves to matter. Maybe: the
+  selection as a fenced code block with the language from `filetype`
+  (```` ```cpp ````; a small map where names differ, e.g. `sh` → `bash`), the
+  reference above it, on another `<leader>r` key.
 
 Instead of or on top of that, approval per edit as it happens, from nvim:
 

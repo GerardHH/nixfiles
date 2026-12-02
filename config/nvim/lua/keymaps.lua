@@ -104,6 +104,12 @@ keymap(
     function() require("copy_reference").copy_function() end,
     { desc = "Reference function (path:line name)" }
 )
+keymap(
+    "n",
+    "<leader>rs",
+    function() require("copy_reference").copy_symbol() end,
+    { desc = "Reference symbol (path:line name)" }
+)
 keymap("n", "<leader>rp", function() require("copy_reference").copy_file() end, { desc = "Reference path of file" })
 keymap(
     "n",
