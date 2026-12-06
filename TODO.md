@@ -112,7 +112,7 @@ start from a list instead of the raw diff.
 - Also the process side: ask authors for smaller requests and a description
   of intent, so the agent and I both have something to check against.
 
-### 2026-11-17 · Agents run formatters and analyzers
+### 2026-12-06 · Agents run formatters and analyzers
 
 Claude ran stylua and rumdl on the agent-review specs, but no Lua analyzer;
 lua-language-server's check then found 10 real warnings (fixed). Make linting
@@ -130,6 +130,9 @@ runs there.
   `lua-language-server --check` (Lua), rumdl (Markdown), shellcheck and shfmt,
   nixfmt, clang-format and clang-tidy. Copilot CLI: check whether it has
   hooks.
+- Pre-commit as well as the hook, not instead of it: it runs at my commit,
+  after the agent's turn, so the agent never sees its findings; it's the
+  backstop for what reaches a commit, my own edits included.
 - One command per project, e.g. `make lint` in agent-review and
   neotest-testmate, for the rule and the hook to find.
 - lua-language-server's check outside nvim needs the settings nvim's `lua_ls`
