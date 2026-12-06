@@ -480,7 +480,7 @@ Then:
 - Rewrite the rules in `config/claude/CLAUDE.md` (or the shared `AGENTS.md`)
   to match what we pick.
 
-### 2026-11-27 · nvim wishes
+### 2026-12-06 · nvim wishes
 
 From my notes; each a small change in `config/nvim`. Keys to the layers in
 `README.md` and the groups in `which-key.lua`.
@@ -505,14 +505,9 @@ Looks:
   windows have no status line of their
   own: a `winbar` with the file name, dimmed in the others (`WinBarNC`);
   inactive windows dimmed (`NormalNC`); a coloured `WinSeparator` for the
-  active window (through its `winhighlight`; check); the cursorline wish
-  below helps too. Ties in with "Merge nvim's statusline into the tmux
-  status" in Later.
-- Current line only in the active window: `cursorline` is on already
-  (`config/nvim/lua/options/init.lua`), but it's window-local, so every
-  window shows one. `WinEnter`/`WinLeave` autocmds turn it on and off, no
-  plugin. Inactive windows draw no cursor, so what looks like a second
-  cursor is likely their cursorline (check).
+  active window (through its `winhighlight`; check). Not the cursorline:
+  every window keeps its own, by choice (2026-12-06). Ties in with "Merge
+  nvim's statusline into the tmux status" in Later.
 
 Editing:
 
