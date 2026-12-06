@@ -146,7 +146,7 @@ runs there.
   real warnings. The `.luarc.json` may fix that; see also the language
   servers item in Inbox.
 
-### 2026-12-02 · How I take in changes from Claude and Copilot
+### 2026-12-06 · How I take in changes from Claude and Copilot
 
 To explore (2026-11-17), after the devbox in Now: the agent works in a git
 worktree of its own, on its own branch, so its work arrives as a real merge
@@ -233,19 +233,13 @@ The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
   - After that: once stale, find each note's hunk by that content, context
     breaking ties. Its hunk edited (removed lines still match), or a tie left:
     show the note as outdated (own group in trouble), don't guess. No snapshot:
-    line matching plus the stale mark, as now.
+    line matching plus the stale mark, as now. postilla.nvim and
+    code-review.nvim match on content this way (researched 2026-11-15). If
+    that proves flaky, GitLab's way instead: map lines through a diff between
+    versions, for us `git diff` against a git tree snapshot of the working
+    tree.
   - Specs to add with it: gitsigns-style reset in a buffer, an nvim restart
     (snapshot read back), identical hunks.
-
-  How others do it (researched 2026-11-15): postilla.nvim (target text, sha256,
-  5 context lines; extmark live, then exact search, context tie-break; none or
-  tie: ⚠ stale) and code-review.nvim (text and 2 context lines; exact, moved,
-  then bigram-Dice fuzzy ≥ 0.8; not found: `outdated`) match content, as we will.
-  GitLab maps lines through diffs between versions (`PositionTracer`,
-  `LineStrategy`) and marks notes outdated when their line left the diff; for us
-  that's a git tree snapshot of the working tree and `git diff <tree>`, the
-  fallback if content matching proves flaky. CodeCompanion and review.nvim keep
-  line numbers (review.nvim moves them with extmarks, saved on write).
 - Live reload: `:checktime` on `FocusGained`, `BufEnter` and `CursorHold`
   in `config/nvim/lua/autocommands.lua`, with a notice per reloaded file;
   `focus-events on` in `config/tmux/tmux.conf` (needs a `source-file` or a
@@ -451,17 +445,17 @@ sandbox and runs with my rights. Community extensions add both
   and auto-review" (ptgamr.substack.com).
 
 Limits: extensions run inside Pi's process with my rights, so they're policy,
-not a boundary. The sandbox covers bash only; Pi's read/write/edit tools run
-in Node and obey only the permission rules, and other extensions' tools stay
+not a boundary. The sandbox covers bash only; Pi's read/write/edit tools run in
+Node and obey only the permission rules, and other extensions' tools stay
 unsandboxed. Each is third-party code to review before installing. For a
-boundary, Pi's docs (pi.dev, "Run Pi in an isolated environment") list all of
-Pi in a container (plain Docker; we have `bin/nix-devcontainer.sh`), Docker
-Sandboxes (keeps the provider credential on the host), NVIDIA OpenShell, or
-the Gondolin extension (a QEMU micro-VM for the built-in tools only; passes
-the host environment in, so no credential boundary). Likely shape: Pi in the
-container, plus a permission extension. We'd still lose Claude Code's plugins
-(LSP) and skills, and auto mode becomes a third-party stand-in. Which
-instruction files it reads: check.
+boundary, Pi's docs (pi.dev, "Run Pi in an isolated environment") list all of Pi
+in a container (plain Docker; we have `bin/nix-devcontainer.sh`), Docker
+Sandboxes (keeps the provider credential on the host), NVIDIA OpenShell, or the
+Gondolin extension (a QEMU micro-VM for the built-in tools only; passes the host
+environment in, so no credential boundary). Likely shape: Pi in the container,
+plus a permission extension. We'd still lose Claude Code's plugins (LSP) and
+skills, and auto mode becomes a third-party stand-in. Which instruction files it
+reads: check.
 
 Or keep both harnesses and share their config from nixfiles:
 
@@ -612,7 +606,11 @@ first which registry the work images come from.
 Container only: opening a `.cpp` file (test or not) the first time puts `TEST`
 in the sign column; line numbers overwrite it only partly, and closing and
 reopening the buffer brings it back. Next time, find the owner with
-`:lua =vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true, type = "sign" })`.
+
+```lua
+:lua =vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true, type = "sign" })
+```
+
 Suspect: todo-comments, whose highlight pattern `.*<(KEYWORDS)\s*` needs no `:`
 and so matches `TEST` in `TEST_CASE`, before treesitter can tell it isn't a
 comment. The leftover remnants hint at a glyph that nvim and the terminal draw
@@ -643,10 +641,10 @@ Copilot" above: ideally the same diff view and quickfix flow for an agent's
 changes and a colleague's request. Candidates: octo.nvim (GitHub only; PRs,
 review threads, through the `gh` CLI) and harrisoncramer/gitlab.nvim (GitLab
 only; MR comments and approvals, on diffview.nvim, with a small Go server it
-builds; check). Neither covers both; just reading a diff works for either with the
-branch fetched and a local diff view. Check first which forge work uses, and
-whether it's a self-hosted GitLab. Tokens: same question as "Copilot CLI in
-the container" (sops through `nixfiles-secrets`), plus `gh`/`glab auth`.
+builds; check). Neither covers both; just reading a diff works for either with
+the branch fetched and a local diff view. Check first which forge work uses, and
+whether it's a self-hosted GitLab. Tokens: same question as "Copilot CLI in the
+container" (sops through `nixfiles-secrets`), plus `gh`/`glab auth`.
 
 ### 2026-11-14 · Lists of results in trouble.nvim
 
@@ -655,18 +653,18 @@ Decided: trouble everywhere a list is to work through. It's installed
 (`<leader>ar`); next are the LSP results (references first), then diagnostics.
 What's below was the comparison; trim it as the lists move.
 
-Where the result is a list to work through (references, diagnostics, grep
-hits), show it as a list that stays open, and keep fzf-lua for picking one
-thing (files, buffers, help, keymaps, commands). Now in
-`config/nvim/lua/plugins/fzf.lua`: `<leader>lf` (`FzfLua lsp_finder`,
-references and the like), `<leader>ld`/`<leader>lD` (diagnostics),
+Where the result is a list to work through (references, diagnostics, grep hits),
+show it as a list that stays open, and keep fzf-lua for picking one thing
+(files, buffers, help, keymaps, commands). Now in
+`config/nvim/lua/plugins/fzf.lua`: `<leader>lf` (`FzfLua lsp_finder`, references
+and the like), `<leader>ld`/`<leader>lD` (diagnostics),
 `<leader>fs`/`<leader>fc` (grep). Already on quickfix: `<leader>Cd`
 (diagnostics, in `nvim-bqf.lua`), `<leader>vt` (todo-comments), and nvim's own
-defaults `grr` (references), `gri` (implementations) and `gO` (document
-symbols, location list). Ways in: plain `vim.lsp.buf.references()` and
-friends (their `on_list` option sends results anywhere), `:grep` with ripgrep
-as `grepprg`, or keep fzf-lua and send its results on (it has actions to send
-the selection to quickfix or to trouble; check the keys).
+defaults `grr` (references), `gri` (implementations) and `gO` (document symbols,
+location list). Ways in: plain `vim.lsp.buf.references()` and friends (their
+`on_list` option sends results anywhere), `:grep` with ripgrep as `grepprg`, or
+keep fzf-lua and send its results on (it has actions to send the selection to
+quickfix or to trouble; check the keys).
 
 Where the list lives, to compare:
 
@@ -698,24 +696,25 @@ Where the list lives, to compare:
   peek float, editable in place; check it's maintained), and outline plugins
   (aerial.nvim, outline.nvim) if trouble's `symbols` falls short.
 
-Keys to the layers in `README.md` and the groups in `which-key.lua`
-(`<leader>C` is Quickfix, `<leader>l` LSP); trouble's keys go under one of
-those, not a group of its own.
+Keys to the layers in `README.md` and the groups in `which-key.lua` (`<leader>C`
+is Quickfix, `<leader>l` LSP); trouble's keys go under one of those, not a group
+of its own.
 
 ## Later
 
 ### 2026-10-26 · Publish neotest-testmate as a plugin
 
-After it has proven itself at work. `config/nvim/local-plugins/neotest-testmate/`
-is a neotest adapter that runs C++ test executables directly, like VSCode's C++
-TestMate, instead of through CTest, with nvim-dap for debug runs. Supports
-Catch2 v2/v3 and GTest/GMock (`catch2.lua`, `gtest.lua`, `xml.lua`; framework
-picked by `#include`). Fixtures in its `tests/fixtures/`: `cmake-catch2`
-(Catch2 v3) and `colcon` (a colcon workspace: Catch2 v2, GTest in
-`src/toolbox/greeter`, and there also a Catch2 test that mocks with GMock,
-`greeter_catch2_test.cpp`). Each has a `*crash_test*` executable that crashes
-on purpose, for `tests/unit/crash_spec.lua`. Keep work project details out of
-this repo; facts only.
+After it has proven itself at work.
+`config/nvim/local-plugins/neotest-testmate/` is a neotest adapter that runs C++
+test executables directly, like VSCode's C++ TestMate, instead of through CTest,
+with nvim-dap for debug runs. Supports Catch2 v2/v3 and GTest/GMock
+(`catch2.lua`, `gtest.lua`, `xml.lua`; framework picked by `#include`). Fixtures
+in its `tests/fixtures/`: `cmake-catch2` (Catch2 v3) and `colcon` (a colcon
+workspace: Catch2 v2, GTest in `src/toolbox/greeter`, and there also a Catch2
+test that mocks with GMock, `greeter_catch2_test.cpp`). Each has a
+`*crash_test*` executable that crashes on purpose, for
+`tests/unit/crash_spec.lua`. Keep work project details out of this repo; facts
+only.
 
 Specs (plenary busted; `tests/unit` calls the adapter, `tests/integration` runs
 neotest itself, `tests/suite` is a `<leader>tp` run of `colcon`) run where the
