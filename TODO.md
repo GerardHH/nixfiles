@@ -84,31 +84,140 @@ plan, host config on a switch only.
 
 ## Next
 
-### 2026-11-19 · An agent as first pass on colleagues' reviews
+### 2026-12-08 · An agent as first pass on colleagues' reviews
 
 High priority, apart from the devbox work. For merge requests by others (and
 their agents), not my own agent's changes: those keep the flow in "How I take in
-changes" below. Requests written with agents come in bigger and looser, and
-reviewing them takes me ever longer. Let an agent go over a request first, so I
-start from a list instead of the raw diff.
+changes" below, and a review of my own work would be a second skill. Requests
+written with agents come in bigger and looser, and reviewing them takes me ever
+longer. Let an agent go over a request first, so I start from a list instead of
+the raw diff.
 
-- Start: the agent writes a Markdown file of findings, one per line as
-  `path:line: why it flagged this`, which `:cfile` or trouble loads (see "Lists
-  of results in trouble.nvim" below), and I work through it beside the diff
-  (see "GitLab/GitHub reviews in nvim" below, where my comments go back to the
-  forge). Claude Code's `/code-review` covers bugs (check its output format);
-  work code goes to Copilot only (see "Variants" in `docs/devbox.md`).
-- Cheap first: what a machine can say without judgement. The request's
-  intent in a few lines, changes unrelated to it, size, files touched that
-  usually aren't, duplication of code that already exists, tests missing for
-  new paths. Checks that a linter or CI can own instead move there.
-- What matters most to me and is hardest to capture: readability, and
-  whether the change fits the architecture. Ideas: write down what I look
-  for as a review guide per project (`REVIEW.md`, or in `AGENTS.md`) with the
-  architecture's layers and rules, maybe as ADRs; gather my own past review
-  comments from the forge as examples of what I flag; ask the agent for
-  questions ("why does X now reach into Y?") rather than verdicts. Not sure
-  yet; try on a few real requests and compare with what I would have said.
+- Built (2026-12-08): the `first-pass-review` skill
+  (`config/agents/skills/first-pass-review/`), linked into `~/.claude/skills`
+  by `home/modules/claude.nix`. Claude Code and Copilot in VSCode both read
+  that folder; work code goes to Copilot only (see "Variants" in
+  `docs/devbox.md`). In nixfiles only, until I enjoy the way of working and
+  the team is interested. I check out the branch in my own checkout. The
+  skill asks for the target branch (main, master or a feature branch), the
+  pasted description and the CI result (with the failing log, if any); the
+  forge stays out of it for now. A missing "Implemented solution" or a failing
+  pipeline becomes a finding at the top of the notes, with a comment for the
+  author, and the review goes on. It stops early on a detached HEAD, when the
+  tree isn't clean (a build directory the repo doesn't ignore counts), or when
+  the checkout is behind
+  (`scripts/review-scope.sh`, which also fetches and finds the merge base). It
+  runs installed formatters and linters in check mode on the changed lines,
+  with nothing the branch defines (scripts, `make`, pre-commit). It asks
+  before running clang-tidy on a build older than the checkout (the build
+  directory has nothing newer than HEAD's reflog). It reviews against
+  `review-guide.md` (and a project's `REVIEW.md`), with passes of their own
+  for names and comments, and writes `.review-notes.md` (ignored globally) in
+  the agent-notes format, with a severity and an "ility" per item.
+- First try in the work dev-container (2026-12-08), and changes from the
+  agent's feedback: where git doesn't ignore `.review-notes.md` (the container
+  has no global ignore), the script stops and the skill offers to add it to
+  the clone's `.git/info/exclude`; an unknown target lists branches with that
+  name in theirs (ticket IDs); a ticket may stand in for an empty "Implemented
+  solution", checked against the change, with the comment for the author still
+  in the notes; tests stay unrun, the agent names the test and command for a
+  blocking finding instead.
+- How much the agent checks that code works (decided 2026-12-08): not what
+  the build and CI check; when CI passed, it leaves those findings out. It
+  spends the effort on whether a test would catch each claimed behaviour
+  breaking (an agent's tests can agree with its code and not with the
+  intent), and on bugs tests rarely reach: concurrency, lifetimes, error
+  paths, edges ("Would we know if it broke" in `review-guide.md`). A failing
+  pipeline: the agent matches the log to the diff; caused by the change, a
+  blocking finding, and findings on code the fix will touch are marked as
+  such; set aside otherwise; a test failing only now and then goes to me.
+- Next: switch on the work machine, check that VSCode lists the skill (type
+  `/` in the chat), and try it on a few requests I've already reviewed.
+  Compare with my own comments there and tune `review-guide.md`; my past
+  review comments from the forge could also serve as examples in it.
+- In VSCode's dev-container: the skill is linked on the host only, and the
+  container has no nixfiles. Plan: mount `config/agents/skills` read-only at
+  `~/.agents/skills` in the container (VSCode reads personal skills there),
+  which also puts `scripts/review-scope.sh` at a path its terminal can reach.
+  VSCode has no user-level mounts (feature request
+  microsoft/vscode-remote-release#8436), so it's a `mounts` entry in the
+  project's `devcontainer.json`, hidden from git with
+  `git update-index --skip-worktree` so the review's clean-tree check passes
+  (a branch that changes that file then refuses to check out:
+  `--no-skip-worktree` and stash first). Check that Copilot lists the skill
+  (`/` in the chat). Without touching the project: VSCode's dotfiles setting
+  (`dotfiles.repository`, `dotfiles.installCommand`) clones a repo into every
+  container it makes; an install command could link the skills into
+  `~/.agents/skills` there, from what's pushed to GitHub.
+- Later, with the devbox: review in a checkout of its own per branch, so my
+  tree stays mine and every review gets a clean build. Built and tested once
+  as a worktree script on 2026-12-08, then dropped before it was committed. A
+  dev-container belongs to the folder it's opened from (VSCode and the
+  `devcontainer` CLI label it with that folder), so a worktree or clone in a
+  folder of its own gets a container of its own by default. Two shapes:
+  - A container per review checkout: fully apart, but a container start per
+    review (VSCode installs its server and extensions in each, the devbox
+    nixfiles' install). Then not a git worktree: its `.git` file points at
+    the main repo by absolute path, which a container that mounts only the
+    project folder can't see (`worktree.useRelativePaths` adds a repository
+    extension an older git in the image may refuse). A local clone per
+    branch (`git clone` from my checkout, then `origin` set to the real
+    remote) has a `.git` of its own.
+  - One box per project, likely: it mounts the main checkout and
+    `<repo>-reviews/` at the same paths as on the host, so worktrees' `.git`
+    paths resolve, and I move between them with `cd` or Open Folder; each
+    keeps its own build directory. Reviews then share the box's state
+    (history, anything installed by hand) with my own work. Needs mounts I
+    control: the devbox's, or the team's `devcontainer.json` in VSCode. Fits
+    the agent worktrees in "How I take in changes" below, which have the same
+    `.git` problem.
+  - VSCode with the one box: "Dev Containers: Attach to Running Container…"
+    joins the devbox's container, and Open Folder from there stays in it.
+    Not "Reopen in Container" from a worktree on the host: that builds a new
+    container for that folder, without the mounts. Attaching skips the
+    project's `devcontainer.json` (extensions, `remoteUser`); "Dev
+    Containers: Open Attached Container Configuration File" sets those per
+    image, in VSCode's own settings. Copilot runs in the container either way.
+    Not tried with worktrees yet.
+  - A throwaway container per review also makes it safe for the agent to
+    build and run the branch's tests, which the skill forbids on the host. Of
+    use mainly for projects without CI.
+- `.review-notes.md` in nvim: agent-review's parser reads the format, but
+  matches notes against unstaged hunks, and a review needs the diff against
+  the merge base (a second mode, or the notes as a plain list). In VSCode the
+  locations aren't clickable; Markdown links (`[42](src/foo.cpp#L42)`) would
+  be, if the parser learns them. See "Lists of results in trouble.nvim" and
+  "GitLab/GitHub reviews in nvim" below.
+- Comments from nvim, so I don't switch to the forge's web page to write
+  them (2026-12-08). The notes are the draft: I go through
+  `.review-notes.md` in nvim, drop and rewrite items, add my own, then send
+  the kept ones as draft comments on their lines in one go, and publish the
+  review on the forge (or from nvim). The agent never posts; I do. A must for
+  whatever I pick: comments stay drafts until I'm done with the whole review,
+  then go out together (GitLab's "Start a review", published with "Submit
+  review"; a pending review on GitHub). A tool that posts each comment as I
+  write it is out, as are comments the author sees before I've finished.
+  Ways:
+  - A plugin: gitlab.nvim (draft notes, published together; check) or
+    octo.nvim (`:Octo review start`, comments stay pending until
+    `:Octo review submit`). Either also lets me comment on lines while I read
+    the diff, beside the notes. See "GitLab/GitHub reviews in nvim" below.
+  - A small script of our own that turns the notes' items into draft
+    comments: GitLab's `draft_notes` API (`glab api`, with a position from
+    the request's `diff_refs`) or a pending GitHub review (`gh api`, a
+    review without `event`). Items on lines outside the diff go in as general
+    comments. Work uses GitLab, so `draft_notes` there.
+  - VSCode has this from the forges themselves: GitHub Pull Requests
+    (`GitHub.vscode-pull-request-github`; comments on diff lines, pending
+    reviews) and GitLab Workflow (`GitLab.gitlab-workflow`; MR diffs and
+    comments on lines; check that it can keep them as drafts, else it fails
+    the must above). Both take self-hosted instances. GitLab
+    Workflow is already installed in the work dev-container (2026-12-08); its
+    personal access token needs the `api` scope (no narrower scope allows
+    writing comments) and `read_user`. Trying it at work beside Copilot, and as
+    a yardstick for the nvim setup.
+- Claude Code's `/code-review` covers bugs; for personal code, compare it with
+  the skill.
 - Also the process side: ask authors for smaller requests and a description
   of intent, so the agent and I both have something to check against.
 
@@ -631,18 +740,21 @@ plugin dir). It has no dreamsofcode-io/catppuccin-tmux: package the fork with
 or move to `tmuxPlugins.catppuccin` (official v2: `@catppuccin_flavor`, status
 line set up by hand).
 
-### 2026-11-03 · GitLab/GitHub reviews in nvim
+### 2026-12-08 · GitLab/GitHub reviews in nvim
 
 Review merge and pull requests in nvim: read the diff, comment on lines, reply
-to threads, approve. Ties in with "How I take in changes from Claude and
-Copilot" above: ideally the same diff view and quickfix flow for an agent's
+to threads, approve. First use: posting my review of a colleague's request,
+starting from the agent's notes ("Comments from nvim" in "An agent as first pass
+on colleagues' reviews" above). Ties in with "How I take in changes from Claude
+and Copilot" above: ideally the same diff view and quickfix flow for an agent's
 changes and a colleague's request. Candidates: octo.nvim (GitHub only; PRs,
 review threads, through the `gh` CLI) and harrisoncramer/gitlab.nvim (GitLab
 only; MR comments and approvals, on diffview.nvim, with a small Go server it
 builds; check). Neither covers both; just reading a diff works for either with
-the branch fetched and a local diff view. Check first which forge work uses, and
-whether it's a self-hosted GitLab. Tokens: same question as "Copilot CLI in the
-container" (sops through `nixfiles-secrets`), plus `gh`/`glab auth`.
+the branch fetched and a local diff view. Work uses GitLab (2026-12-08), so
+gitlab.nvim first; check whether it's self-hosted. Tokens: same question as
+"Copilot CLI in the container" (sops through `nixfiles-secrets`), plus
+`gh`/`glab auth`; commenting through GitLab's API needs the `api` scope.
 
 ### 2026-11-14 · Lists of results in trouble.nvim
 

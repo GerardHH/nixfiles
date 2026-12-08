@@ -16,5 +16,9 @@
         ".claude/keybindings.json".source = link "config/claude/keybindings.json";
         ".claude/settings.json".source = link "config/claude/settings.json";
         ".claude/statusline.sh".source = link "config/claude/statusline.sh";
+
+        # Agent Skills. One link per skill, so skills that agents installs themselves
+        # stay out of the repo.
+        ".claude/skills/first-pass-review".source = link "config/agents/skills/first-pass-review";
     };
 }

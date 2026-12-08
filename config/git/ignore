@@ -3,3 +3,6 @@
 
 # An agent's notes on its unstaged changes.
 .agent-notes.md
+
+# An agent's first-pass review of a colleague's branch (first-pass-review skill).
+.review-notes.md
