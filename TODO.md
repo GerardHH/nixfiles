@@ -75,12 +75,14 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-01 · Devbox
+### 2026-12-08 · Devbox
 
 A container per project for the agent and me: goals, decisions, open questions
 and plan in `docs/devbox.md`. Read it before working on this, and keep it
-current: what gets built turns from plan into how it works. Next: step 1 of its
-plan, host config on a switch only.
+current: what gets built turns from plan into how it works. Now: step 1 of its
+plan, host config on a switch only. Config comes from the store (switched and
+checked 2026-12-08). Next in step 1: `bin/` and `lib/` from the store, then the
+switch from HEAD with its diff.
 
 ## Next
 

@@ -3,10 +3,10 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-01): designed, nothing built. "Planned" below means just that.
-As parts get built, their section turns into how it works. Every claim marked
-_tested_ was tried, the rest comes from documentation or source code, and
-_to try_ means neither.
+Status (2026-12-08): designed; step 1 of the [plan](#plan) under way. "Planned"
+below means just that. As parts get built, their section turns into how it
+works. Every claim marked _tested_ was tried, the rest comes from documentation
+or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -34,22 +34,22 @@ This repository is public: no work hosts, paths or other project details here.
 
 ### Decided
 
-| Topic       | Decision                                                                                                            |
-| ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| Build       | Our own thin launcher; no existing project covers the goals ([survey](#existing-projects)).                         |
-| Boundary    | A container on rootless podman, not a VM ([why](#container-or-vm)).                                                 |
-| Who's in it | nvim, my shell and the agent together, in one container.                                                            |
-| Front end   | agentic.nvim, driving Claude Code (`claude-agent-acp`) and Copilot CLI (`copilot --acp`) over ACP.                  |
-| Agents      | Copilot for work, Claude for personal projects, fixed per box.                                                      |
-| Checkout    | One per project, mounted into the box, nixfiles included.                                                           |
-| `.git`      | Writable in the box, so I can stage from nvim there, but for the files that make the host's git run something.      |
-| Credentials | No ssh keys in the box. The open part is [how to push and sign](#credentials).                                      |
-| Agents' own | A simple agent config in the box: the container is the security, so no permission rules, no second sandbox.         |
-| Network     | None but a proxy with a list of hosts. The list is per project and kept outside the project's repository.           |
-| Nix         | A store of its own for the box that needs Nix; never the host's daemon.                                             |
-| Host        | Its config changes only on a Home Manager switch, no longer live from the checkout.                                 |
-| nvim        | Its plugins come through Nix, with the profile; lazy.nvim still loads them ([how](#nvims-plugins-through-nix)).     |
-| First boxes | nixfiles and work.                                                                                                  |
+| Topic       | Decision                                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| Build       | Our own thin launcher; no existing project covers the goals ([survey](#existing-projects)).                           |
+| Boundary    | A container on rootless podman, not a VM ([why](#container-or-vm)).                                                   |
+| Who's in it | nvim, my shell and the agent together, in one container.                                                              |
+| Front end   | agentic.nvim, driving Claude Code (`claude-agent-acp`) and Copilot CLI (`copilot --acp`) over ACP.                    |
+| Agents      | Copilot for work, Claude for personal projects, fixed per box.                                                        |
+| Checkout    | One per project, mounted into the box, nixfiles included.                                                             |
+| `.git`      | Writable in the box, so I can stage from nvim there, but for the files that make the host's git run something.        |
+| Credentials | No ssh keys in the box. The open part is [how to push and sign](#credentials).                                        |
+| Agents' own | A simple agent config in the box: the container is the security, so no permission rules, no second sandbox.           |
+| Network     | None but a proxy with a list of hosts. The list is per project and kept outside the project's repository.             |
+| Nix         | A store of its own per box, filled from the host (proposed, [how](#whats-mounted)); never the host's store or daemon. |
+| Host        | Its config changes only on a Home Manager switch, no longer live from the checkout.                                   |
+| nvim        | Its plugins come through Nix, with the profile; lazy.nvim still loads them ([how](#nvims-plugins-through-nix)).       |
+| First boxes | nixfiles and work.                                                                                                    |
 
 Copilot in a dev-container is fine at work: it's used there through VSCode
 already.
@@ -94,12 +94,18 @@ on the host. Each can change the design.
    asks for (passphrase, touch).
 6. `get-clipboard off` in the host's tmux: that a clipboard read from a pane
    gets no answer, and that copying still works.
+7. Filling a box's `/nix` volume from the host: `nix copy --to
+   'local?root=<the volume's path>'` of the activation package's closure, then
+   its `activate` in the box. Whether rootless podman's uid mapping and the
+   copied files agree on the owner, so the box's user can read the store (and
+   write it, in the nixfiles box).
 
 ## Plan
 
 1. **Host config on a switch only.** Useful by itself, as Claude on the host
    writes in nixfiles today. See [The host](#the-host-config-on-a-switch-only).
-   With it `get-clipboard off` in tmux, see [Starting a box](#starting-a-box).
+   Left: scripts from the store, then the switch from HEAD with its diff. With
+   it `get-clipboard off` in tmux, see [Starting a box](#starting-a-box).
 2. **nvim's plugins through Nix.** Touches the same modules as step 1 and needs
    no podman. See [nvim's plugins](#nvims-plugins-through-nix).
 3. **The experiments** above.
@@ -220,30 +226,48 @@ copied in tmux, or through it in another box. `get-clipboard` goes `off`, and
 the self-check asks for the clipboard to see that nothing answers. Pasting stays
 Ctrl+Shift+V, where I decide what goes in.
 
-The launcher activates the profile in the box only when it's a new one: the
-store path of its activation package (`nix eval --raw` of
-`homeConfigurations.<profile>.activationPackage`, an evaluation without a build)
-against the active generation's (check where Home Manager keeps that link). Now
-`install.sh` does a full switch on every start.
+The profile reaches the box through a `/nix` volume of its own (proposed
+2026-12-08), filled from the host, never from the internet:
+
+1. The launcher builds the profile's activation package on the host
+   (`homeConfigurations.<profile>.activationPackage`), from HEAD like a host
+   switch, so the box runs reviewed config.
+2. When its store path differs from the one the box last activated (check where
+   Home Manager keeps that link), it copies the closure into the box's volume
+   (`nix copy`); only the paths the volume lacks travel.
+3. In the box, that package's `activate` runs, and nothing else: no installer,
+   no evaluation, no build, no network.
+
+Why not let `install.sh` set up Nix in each box instead (considered 2026-12-08):
+every box would need the installer's host, the nix cache and GitHub on its list;
+our own derivations (the Home Manager generation, the plugin directory) would
+build in the box, which runs into nix's build sandbox under our seccomp profile
+("To try" 3); a box can't be root, so it needs a single-user install, a second
+path beside the host's; and every project would download and build the whole
+profile, after every `nix-update.sh` too. The volume can't be shared between
+projects: its store is writable in the box, so one project's agent could plant
+paths for another's.
+
+Now `install.sh` does a full switch on every start.
 
 `krun` can come on top later: `--runtime krun` runs the same box in a small VM
 with the same arguments (nixpkgs' `crun` has libkrun built in).
 
 ### What's mounted
 
-| In the box                                      | Mode                             | Notes                                                                         |
-| ----------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
-| The project's checkout                          | read-write                       |                                                                               |
-| `.git/config`, `.git/hooks`, `.git/commondir`   | read-only                        | See [git](#git-in-a-shared-checkout).                                         |
-| The profile's part of `/nix/store`              | read-only                        | Built on the host. No daemon socket, no `/etc/nix`.                           |
-| nixfiles                                        | read-only                        | For the config links. Read-write in the nixfiles box, where it's the project. |
-| The proxy's socket                              | the only way out                 |                                                                               |
-| Agent state (`~/.claude`, `~/.copilot`)         | a volume per project             | Not shared: else one project's agent could plant something for another's.     |
-| bash history                                    | a volume per project             | As `bin/nix-devcontainer.sh` does now.                                        |
-| `/etc/claude-code/managed-settings.json`        | read-only                        | Pins the model; see [Agent config](#agent-config).                            |
+| In the box                                    | Mode                 | Notes                                                                                                                |
+| --------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| The project's checkout                        | read-write           |                                                                                                                      |
+| `.git/config`, `.git/hooks`, `.git/commondir` | read-only            | See [git](#git-in-a-shared-checkout).                                                                                |
+| `/nix`                                        | a volume per project | Filled from the host, see [Starting a box](#starting-a-box). Not the host's store, daemon socket or `/etc/nix`.      |
+| nixfiles                                      | read-write           | In the nixfiles box only, where it's the project. Other boxes get their profile from the host, so no checkout of it. |
+| The proxy's socket                            | the only way out     |                                                                                                                      |
+| Agent state (`~/.claude`, `~/.copilot`)       | a volume per project | Not shared: else one project's agent could plant something for another's.                                            |
+| bash history                                  | a volume per project | As `bin/nix-devcontainer.sh` does now.                                                                               |
+| `/etc/claude-code/managed-settings.json`      | read-only            | Pins the model; see [Agent config](#agent-config).                                                                   |
 
-Before relying on the store mount: check that the host's store holds nothing
-secret, or mount only the profile's closure (`nix-store --query --requisites`).
+As the box gets only the profile's closure, whatever else sits in the host's
+store stays out of it.
 
 ### Network
 
@@ -548,14 +572,16 @@ take in changes" in `TODO.md`.
 
 The box with Nix in it:
 
-- A `/nix` volume of its own with single-user nix, seeded with the profile's
-  closure (`nix copy`). Not the host's daemon socket.
+- Its `/nix` volume is filled like every box's (see
+  [Starting a box](#starting-a-box)), and here `nix` itself uses it as a
+  single-user store, writable by the box's user. Not the host's daemon socket.
 - nixd, nixfmt, and through the proxy the nix cache and GitHub (flake inputs).
-- `nix flake check` and `home-manager build`, never `switch`: I activate on the
-  host.
-- Config stays linked live inside the box, so that's where I try changes to
-  nvim, bash and tmux, and where I edit nixfiles. Not in the host's nvim: its
-  nixd evaluates the flake, so it would run on what the agent wrote.
+- `nix flake check`, and `nix-switch.sh` for the box's own profile: config is
+  never linked live, in a box as on the host, so trying a change to nvim, bash
+  or tmux takes a switch in the box (decided 2026-12-08; revisit if that gets
+  in the way). The host takes it only on my switch there.
+- That's where I edit nixfiles. Not in the host's nvim: its nixd evaluates the
+  flake, so it would run on what the agent wrote.
 
 ### The work box
 
@@ -563,15 +589,14 @@ The project's own image, run with our own arguments only.
 
 ### The host: config on a switch only
 
-Today `~/.bashrc`, nvim's, tmux's and git's config and `bin/` are links into the
-checkout, so an agent's edit there runs on the host at the next shell. A second
-clone for the agent would solve it, but one checkout is preferred. So the host
-stops running from the checkout:
+`bin/` and `lib/` still run from the checkout, so an agent's edit there runs on
+the host at the next command. A second clone for the agent would solve it, but
+one checkout is preferred. So the host stops running from the checkout:
 
 ```mermaid
 flowchart LR
-    edit["Edit in the box"] --> live["Live in the box: try it"]
-    live --> commit["Commit"]
+    edit["Edit in the box"] --> try["Switch in the box: try it"]
+    try --> commit["Commit"]
     commit --> switch["nix-switch.sh on the host"]
     switch --> diff{"Diff since the last<br/>activated commit: fine?"}
     diff -->|no| stop(["Nothing changes"])
@@ -579,10 +604,10 @@ flowchart LR
     store --> active(["Host runs the new config"])
 ```
 
-- **Config:** every module goes through `link` in `home/common.nix`. On hosts it
-  becomes the path inside the flake (`../. + "/${path}"`), which Home Manager
-  copies to the store. Only the box profiles keep the link to the checkout. One
-  line plus a flag.
+- **Config:** every module goes through `link` in `home/common.nix`, which gives
+  the path inside the flake (`../. + "/${path}"`); Home Manager copies it to the
+  store and links it from there. The same for every profile, boxes included: no
+  config is linked live.
 - **Scripts:** `bin/` (on `PATH` through `home.sessionPath`), `lib/` and
   whatever else uses `dotfilesDir` come from the store too. They find the
   repository from their own path (`NIXFILES_REPO_DIR` in `lib/paths.sh`), which
@@ -596,12 +621,14 @@ flowchart LR
   diff since the last activated commit, recorded outside the checkout, and asks.
   Same for `install.sh` and `nix-update.sh`.
 - **Programs that write to their config**, which the store refuses:
-  - btop: `save_config_on_exit`, to turn off.
-  - navi: writes `navi.log` beside its cheats; link only `cheats/`.
-  - Claude Code: `settings.json`, e.g. through `/config`. Read-only is fine, if
-    it copes (check).
-  - lazy.nvim: its lock file is elsewhere already; check the help tags it
-    generates for the local plugins.
+  - btop: `save_config_on_exit` turned off.
+  - navi: writes `navi.log` beside its cheats; only `cheats/` is linked now,
+    so the log goes to `~/.config/navi` itself.
+  - Claude Code: `settings.json`, e.g. through `/config`. It copes with it
+    read-only (2026-12-08): a change in `/config` holds for the session only,
+    lasting ones go in `config/claude/` and a switch.
+  - lazy.nvim: its lock file is elsewhere already; the local plugins have no
+    `doc/`, so it generates no help tags for them.
 - **The price:** a config change on the host takes a commit and a switch.
 
 ### nvim's plugins through Nix
@@ -651,6 +678,16 @@ The launcher replaces it. Until then, from inside its container:
 - `initializeCommand` from the project runs on the host at the next start, and
   the Dockerfile builds with network and credentials.
 - Whatever the project's `runArgs` mount, and an open network.
+
+### A folder link that becomes a link inside it
+
+When a Home Manager file goes from a link of a whole folder to a link of
+something inside it (navi: `.config/navi` to `.config/navi/cheats`), the switch
+creates the new link through the old one before removing it. The old link
+pointed into the checkout, so the switch moved the tracked `config/navi/cheats`
+to `cheats.backup` and put a store link in its place. The old link stayed, as
+the new generation doesn't know its path. So remove the old link by hand before
+such a switch, and check `git status` after it.
 
 ### Container or VM
 
@@ -709,4 +746,4 @@ its own container.
   agent state and mounts.
 - **Nix builds the image** (`dockerTools.buildLayeredImage`, nix2container) with
   the profile inside: an option for the default image. Work brings its own
-  image, so there the profile still comes in through a mount.
+  image, so there the profile still comes in through the box's `/nix` volume.

@@ -23,7 +23,7 @@
 
     xdg.configFile = {
         "bash".source = link "config/bash";
-        "navi".source = link "config/navi";
+        "navi/cheats".source = link "config/navi/cheats";
         "oh-my-posh".source = link "config/oh-my-posh";
         "tmux".source = link "config/tmux";
     };
