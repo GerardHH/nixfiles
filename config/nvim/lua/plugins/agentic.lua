@@ -31,7 +31,7 @@ return {
         },
         acp_providers = {
             ["claude-agent-acp"] = {
-                default_thought_level = "medium",
+                default_thought_level = "high",
             },
         },
     },

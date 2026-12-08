@@ -57,12 +57,6 @@
   headings where that reads better. No code snippets for changes in the
   project; I read those in the files. Show code and scripts inline when
   they're the answer itself rather than a change to a file.
-- When I bring a new task or question, first check whether the thinking
-  effort fits it: higher for design choices, security boundaries (sandbox,
-  permissions, credentials) and debugging; lower for mechanical edits and
-  `TODO.md` upkeep. If it clearly doesn't fit, stop before starting: suggest
-  the level in one line, say why, and wait. Not for small follow-ups or in
-  the middle of a task.
 - For files you aren't allowed to write (Claude Code's own settings, such as
   `config/claude/settings.json` and this file in nixfiles), write the
   complete file to `/tmp/claude-1000/<project>/<path in project>` instead.

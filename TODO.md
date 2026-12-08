@@ -112,7 +112,7 @@ start from a list instead of the raw diff.
 - Also the process side: ask authors for smaller requests and a description
   of intent, so the agent and I both have something to check against.
 
-### 2026-12-06 · Agents run formatters and analyzers
+### 2026-12-12 · Agents run formatters and analyzers
 
 Claude ran stylua and rumdl on the agent-review specs, but no Lua analyzer;
 lua-language-server's check then found 10 real warnings (fixed). Make linting
@@ -120,10 +120,8 @@ something the agent can't skip. Moved below the devbox (2026-11-17); once the
 agents run in the dev-container, the tools come from its toolchain and the hook
 runs there.
 
-- Rule: the proposal in `/tmp/claude-1000/nixfiles/config/claude/CLAUDE.md`
-  replaces the Markdown linter rule with one for every formatter and
-  analyzer (`claude-diff`, `claude-take`). Later in the shared `AGENTS.md`,
-  for Copilot too.
+- Rule: in `config/claude/CLAUDE.md`, for every formatter and analyzer.
+  Later in the shared `AGENTS.md`, for Copilot too.
 - Hook: a `PostToolUse` hook on Edit/Write in `config/claude/settings.json`
   that runs the file's formatter and analyzers and hands the warnings back
   to the agent, so it doesn't depend on the rule. Per language: stylua and
@@ -146,7 +144,7 @@ runs there.
   real warnings. The `.luarc.json` may fix that; see also the language
   servers item in Inbox.
 
-### 2026-12-06 · How I take in changes from Claude and Copilot
+### 2026-12-12 · How I take in changes from Claude and Copilot
 
 To explore (2026-11-17), after the devbox in Now: the agent works in a git
 worktree of its own, on its own branch, so its work arrives as a real merge
@@ -373,7 +371,7 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     "Bypass permissions" (refused, see above), and a provider's
     `default_mode` sets one per session. Effort per session: `<leader>ae`
     picks it (the adapter's `effort` config option); sessions start at
-    medium (`default_thought_level` under `acp_providers` in our spec). It
+    high (`default_thought_level` under `acp_providers` in our spec). It
     installs neither adapters nor agents ("for security reasons"):
     `claude-agent-acp` and `copilot` come from nix. On trial on the host
     (2026-11-19): spec and keys in `config/nvim/lua/plugins/agentic.lua`
