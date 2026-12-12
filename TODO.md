@@ -69,10 +69,12 @@ A container per project for the agent and me: goals, decisions, open questions
 and plan in `docs/devbox.md`. Read it before working on this, and keep it
 current: what gets built turns from plan into how it works. Step 1 of its plan,
 host config on a switch only, is done (2026-12-12). Now: step 2, nvim's plugins
-through Nix. First, the inventory again (last done 2026-12-01; nixpkgs has moved
-since): per lazy.nvim spec, its nixpkgs attribute at the locked revision, its
-version against `lazy-lock.json` (blink.cmp first: ours needs blink.lib), and
-which ones need a flake input.
+through Nix, a few sessions' work, with its own steps in the doc's "nvim's
+plugins through Nix". Inventory done (2026-12-12). Next: the flake (unstable to
+the modules, the missing plugins we keep as inputs), then `nvim.nix`. Open: nvim
+itself from unstable too (it's on nixos-26.05 now); the proposals there
+(dropping log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
+nvim-web-devicons).
 
 ## Next
 

@@ -3,10 +3,10 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-12): designed; step 1 of the [plan](#plan) done, step 2 next.
-"Planned" below means just that. As parts get built, their section turns into
-how it works. Every claim marked _tested_ was tried, the rest comes from
-documentation or source code, and _to try_ means neither.
+Status (2026-12-12): designed; step 1 of the [plan](#plan) done, step 2 under
+way (inventory done). "Planned" below means just that. As parts get built, their
+section turns into how it works. Every claim marked _tested_ was tried, the rest
+comes from documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -109,7 +109,8 @@ on the host. Each can change the design.
    both switched and checked 2026-12-12. Scripts from the store and a switch
    from HEAD were dropped.
 2. **nvim's plugins through Nix.** Touches the same modules as step 1 and needs
-   no podman. See [nvim's plugins](#nvims-plugins-through-nix).
+   no podman. See [nvim's plugins](#nvims-plugins-through-nix), which has its
+   own steps. Inventory done (2026-12-12); next, the flake and `nvim.nix`.
 3. **The experiments** above.
 4. **The nixfiles box**: launcher (`bin/nix-devcontainer.sh` becomes `devbox`),
    proxy, default image, Nix in the box, Claude.
@@ -670,22 +671,95 @@ flowchart LR
 - **Who does what:** Nix decides what exists (plugins, versions, per-profile
   flags). Lua keeps all behaviour, simple opts too. Not nixvim or nvf, which put
   the config in Nix; nixCats-nvim is the same idea as a framework.
-- **In nixpkgs-unstable:** 57 of 62 (checked 2026-12-01 at the locked revision).
-  Not: agentic.nvim, log-highlight.nvim, markdown-table-mode.nvim, nvim-recorder
-  and vim-highlighter. Check the versions, blink.cmp's most of all: ours needs
-  blink.lib beside it. nixpkgs' nvim-treesitter follows `main`, as ours does.
+- **Versions:** whatever nixpkgs-unstable has, newer or older than what we run
+  now; a flake input only for a plugin nixpkgs lacks (decided 2026-12-12).
+- **In nixpkgs-unstable:** 57 of the 62 plugins the specs name, lazy.nvim
+  included (inventory 2026-12-12, at the locked `c555305` of 2026-12-01). Not:
+  agentic.nvim, log-highlight.nvim, markdown-table-mode.nvim, nvim-recorder and
+  vim-highlighter. The local three (agent-review, neotest-testmate,
+  nvim.difftool) stay `dir =`.
+  - The five missing (2026-12-12). Flake inputs for agentic.nvim and
+    nvim-recorder (decided), and for vim-highlighter: nixpkgs has nothing like
+    it (persistent highlights of words in several colours, with jumps between
+    them; vim-mark and vim-interestingwords aren't in it either).
+  - log-highlight.nvim can go (proposed): nvim ships `syntax/log.vim`, the
+    former vim-log-highlighting log-highlight.nvim grew from, and gives `*.log`
+    the `log` filetype itself. We use none of the plugin's options. No
+    treesitter grammar for logs in nixpkgs.
+  - markdown-table-mode.nvim can go (proposed): rumdl, our Markdown formatter,
+    aligns tables on save with MD060 `style = "aligned"`, on in `.rumdl.toml`
+    here (off by default, so per project). The plugin aligned while typing,
+    after `:Mtm`. nixpkgs has vim-table-mode and md-table-tidy.nvim, should
+    that be missed.
+  - Matched by repository URL, not by name. Some have moved (mini.\* to
+    `nvim-mini`, bullets.vim to `bullets-vim`, nvim-dap to Codeberg), and the
+    ones nixpkgs builds from luarocks (fzf-lua, gitsigns, neotest, nvim-nio,
+    nvim-web-devicons, rustaceanvim) carry an archive URL, so look those up by
+    attribute.
+  - Where two attributes match: `nvim-treesitter` and
+    `nvim-treesitter-textobjects`, which follow `main` as ours do, not their
+    `-legacy`; `indent-blankline-nvim`; `render-markdown-nvim`.
+  - Against our clones' `HEAD`: 31 the same, 8 newer, 17 older, blink.cmp
+    another branch. Newer worth a look: rustaceanvim 6.8.0 → 9.2.2, three major
+    versions (check `lsp.lua` against its changelog). Older by most:
+    nvim-web-devicons (0.100 from 2024-05, 123 commits; newer file types lose
+    their icons), gitsigns (2026-03, 65), catppuccin (16), mini.files (14).
+    lazy.nvim, git-conflict and nvim-toggler are 4 behind.
+  - mini.icons (0.18.0 in nixpkgs) in place of nvim-web-devicons (proposed).
+    which-key, fzf-lua, render-markdown, trouble and mini.files use it
+    themselves; lualine and barbecue only know nvim-web-devicons, which
+    `MiniIcons.mock_nvim_web_devicons()` stands in for. The specs that name
+    nvim-web-devicons as a dependency name mini.icons instead.
+  - The method, for a rerun: lazy.nvim's own list of specs from a headless nvim
+    (`require("lazy.core.config").spec.plugins`), nixpkgs' `vimPlugins`
+    evaluated from the store with `nix-instantiate --store dummy://
+    --readonly-mode` (the sandbox can't reach the daemon), and
+    `git merge-base --is-ancestor` in the clones.
+- **blink.cmp:** we run v2 from `main`, unreleased, which needs blink.lib.
+  nixpkgs has 1.10.2 from the `v1` branch, with the fuzzy matcher built in
+  (`target/release`). Our options all exist in 1.10.2 (checked in its source).
+  v1 schedules the `cmp.*` calls, where v2 returns their result; our `<Tab>`
+  function returns `cmp.accept()` and the like, _to try_. So blink.lib leaves
+  the spec too.
+- **Grammars:** `nvim.nix` takes `grammarPlugins` from `pkgs`, which is
+  nixos-26.05. With nvim-treesitter from unstable, its queries have to fit the
+  parsers, so the grammars come from unstable too.
+- **nvim itself** comes from nixos-26.05 (0.12.4); unstable has 0.12.6. Open:
+  move it to unstable with its plugins.
 - **Directory:** `home/modules/nvim.nix` builds a `linkFarm` keyed by lazy's
   plugin name (repository basename or `name`: `catppuccin`, `blink.cmp`; the
   nixpkgs attributes differ: `catppuccin-nvim`, `blink-cmp`), linked at a fixed
-  path next to `nvim-nix/runtime`.
+  path next to `nvim-nix/runtime`. A `linkFarm` doesn't follow a plugin's
+  `dependencies`, so every name a spec asks for, dependencies included, is in
+  the list. Unstable reaches the module through `extraSpecialArgs` in
+  `flake.nix`, where `unstable` is already imported for claude-code.
 - **lazy.nvim** stays, and with it the specs:
   `dev = { path, patterns = { "" }, fallback = false }` points at that
-  directory, and `init.lua` takes lazy.nvim itself from there instead of cloning
-  it. The update `checker` goes. Local plugins stay `dir =`.
+  directory, and `init.lua` takes lazy.nvim itself from there. No clone as a
+  fallback (decided 2026-12-12): without Nix, the other plugins would be missing
+  anyway. Off: the update `checker`, luarocks (`rocks.enabled`), and lazy's lock
+  file, as `flake.lock` leads (decided 2026-12-12). `branch` and `version` in
+  the specs no longer do anything for plugins from the directory, so they go.
 - **Goes away:** `build` in `blink.cmp.lua` and the Rust toolchain in
   `nvim.nix`, as the matcher is built in the derivation.
+- **Read-only directories:** nixpkgs and `buildVimPlugin` generate help tags at
+  build time. Check that no plugin writes into its own directory at runtime.
 - **Trying a plugin:** add it to the directory, or use `dir =` on a clone.
   Updating is `nix-update.sh`, for all at once.
+- **Steps:**
+  1. Inventory: done 2026-12-12, above.
+  2. `flake.nix`: unstable passed to the modules; the missing plugins we keep
+     as `flake = false` inputs.
+  3. `nvim.nix`: the directory, grammars from unstable, the Rust toolchain out.
+  4. `init.lua` and the specs, as above.
+  5. Check: the sandbox can only evaluate, so `home-manager build` runs on the
+     host. Then a headless nvim on the built directory, with scratch XDG
+     directories: `:checkhealth lazy`, every spec found, blink's matcher loaded.
+  6. My switch. Then the old clones go: `~/.local/share/nvim/lazy`,
+     `lazy-rocks`, and a stray `lazylazy.nvim` beside them. The clones hold
+     three plugins no spec names any more (mini.bufremove, mini.move,
+     vim-maximizer), and the lock file `init.lua` names doesn't exist.
+  7. This section turns from plan into how it works.
 
 ## What we learned
 
