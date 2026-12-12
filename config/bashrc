@@ -18,7 +18,18 @@ unset _nix_profile
 # pre-commit rejects executables under $HOME as "not system" and falls back to
 # downloading its own node. The profile's store path is outside $HOME, so the
 # same binaries qualify.
-export PATH="$(readlink --canonicalize "$HOME/.nix-profile")/bin:$PATH"
+# Containers only (the test is is_container's in lib/profile.sh): the resolved
+# path pins a shell to the generation it started with, so on the host open
+# shells would keep old programs after a switch. pre-commit runs in the
+# container, where a config change means a new shell anyway; the host keeps
+# the unresolved ~/.nix-profile/bin from nix.sh, which follows every switch.
+if [[ -f /run/.containerenv || -f /.dockerenv || -n ${REMOTE_CONTAINERS:-} ]]; then
+    # Resolved apart from the export, so a failing readlink isn't masked
+    # (shellcheck SC2155).
+    _nix_profile_store_path="$(readlink --canonicalize "$HOME/.nix-profile")"
+    export PATH="${_nix_profile_store_path}/bin:$PATH"
+    unset _nix_profile_store_path
+fi
 
 # INFO If not running interactively, then only source and skip the rest
 [[ $- != *i* ]] && return

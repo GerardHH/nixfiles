@@ -3,10 +3,10 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-08): designed; step 1 of the [plan](#plan) under way. "Planned"
-below means just that. As parts get built, their section turns into how it
-works. Every claim marked _tested_ was tried, the rest comes from documentation
-or source code, and _to try_ means neither.
+Status (2026-12-12): designed; step 1 of the [plan](#plan) built, to switch and
+check. "Planned" below means just that. As parts get built, their section turns
+into how it works. Every claim marked _tested_ was tried, the rest comes from
+documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -47,7 +47,7 @@ This repository is public: no work hosts, paths or other project details here.
 | Agents' own | A simple agent config in the box: the container is the security, so no permission rules, no second sandbox.           |
 | Network     | None but a proxy with a list of hosts. The list is per project and kept outside the project's repository.             |
 | Nix         | A store of its own per box, filled from the host (proposed, [how](#whats-mounted)); never the host's store or daemon. |
-| Host        | Its config changes only on a Home Manager switch, no longer live from the checkout.                                   |
+| Host        | Its config changes only on a Home Manager switch, no longer live from the checkout; `bin/` still runs from there.     |
 | nvim        | Its plugins come through Nix, with the profile; lazy.nvim still loads them ([how](#nvims-plugins-through-nix)).       |
 | First boxes | nixfiles and work.                                                                                                    |
 
@@ -92,8 +92,8 @@ on the host. Each can change the design.
 5. The tmux popup: whether `pane_current_path` of a pane that runs podman is the
    project's directory. And whether signing works in it, with whatever the key
    asks for (passphrase, touch).
-6. `get-clipboard off` in the host's tmux: that a clipboard read from a pane
-   gets no answer, and that copying still works.
+6. `get-clipboard off` in the host's tmux (set 2026-12-12): that a clipboard
+   read from a pane gets no answer, and that copying still works.
 7. Filling a box's `/nix` volume from the host: `nix copy --to
    'local?root=<the volume's path>'` of the activation package's closure, then
    its `activate` in the box. Whether rootless podman's uid mapping and the
@@ -104,8 +104,10 @@ on the host. Each can change the design.
 
 1. **Host config on a switch only.** Useful by itself, as Claude on the host
    writes in nixfiles today. See [The host](#the-host-config-on-a-switch-only).
-   Left: scripts from the store, then the switch from HEAD with its diff. With
-   it `get-clipboard off` in tmux, see [Starting a box](#starting-a-box).
+   Built: config from the store (switched and checked 2026-12-08); open shells
+   following a switch, and `get-clipboard off` in tmux (see
+   [Starting a box](#starting-a-box)), both 2026-12-12. Left: switch and check
+   those two. Scripts from the store and a switch from HEAD were dropped.
 2. **nvim's plugins through Nix.** Touches the same modules as step 1 and needs
    no podman. See [nvim's plugins](#nvims-plugins-through-nix).
 3. **The experiments** above.
@@ -230,8 +232,9 @@ The profile reaches the box through a `/nix` volume of its own (proposed
 2026-12-08), filled from the host, never from the internet:
 
 1. The launcher builds the profile's activation package on the host
-   (`homeConfigurations.<profile>.activationPackage`), from HEAD like a host
-   switch, so the box runs reviewed config.
+   (`homeConfigurations.<profile>.activationPackage`), from the checkout like a
+   host switch. That builds in nix's sandbox and activates nothing on the host;
+   what the box runs is the box's business.
 2. When its store path differs from the one the box last activated (check where
    Home Manager keeps that link), it copies the closure into the box's volume
    (`nix copy`); only the paths the volume lacks travel.
@@ -429,6 +432,17 @@ What that leaves, and what to do about it:
   with `pre-push`). So git on the host runs with `core.hooksPath=/dev/null` in
   these projects: the popup passes it, in a host shell it needs a setting of its
   own. Git LFS pushes through that hook, so there `git lfs push` goes first.
+- pre-commit runs in the box, at a commit there (decided 2026-12-12). Its hooks
+  run what `.pre-commit-config.yaml` names, a file the agent can write, so on
+  the host they would run the agent's code; in the box they also find the
+  project's tools. The hook `pre-commit install` writes is generic (it calls
+  `pre-commit` from `PATH` and reads the config from the project), so it should
+  work as a read-only file: to try. Hooks of the `pre-push` stage don't run on
+  the host: run them in the box before pushing
+  (`pre-commit run --hook-stage pre-push`), or leave them to CI. pre-commit
+  fetches its hook repositories on first use, so their hosts go on the
+  project's list; private ones need a credential from the proxy (see
+  [Credentials](#credentials)).
 - git on the host rewriting `.git/config` replaces the file and so drops the
   mount: to try.
 - Nothing in the box can change `.git/config`: adding a remote or setting an
@@ -441,8 +455,8 @@ What that leaves, and what to do about it:
 - The host's clipboard: programs in the box can set it through the terminal (OSC
   52), so look at what gets pasted into a host shell.
 - The agent can stage and commit, so "staged means I accepted it" isn't
-  enforced. It's a rule for the agent, and for nixfiles the switch shows the
-  diff whatever was committed.
+  enforced. It's a rule for the agent, and for nixfiles I review the diff
+  before a switch, whatever was committed.
 
 ### Credentials
 
@@ -479,7 +493,7 @@ sequenceDiagram
     Nvim->>Agent: ACP
     Agent->>Checkout: edit files
     Me->>Nvim: review the changes
-    Nvim->>Checkout: stage, commit (no keys needed)
+    Nvim->>Checkout: stage, commit (hooks run here, no keys needed)
     Me->>Popup: Alt key in the host's tmux
     Popup->>Checkout: read the commits (same files, on the host)
     Popup->>Me: commits about to be pushed
@@ -497,22 +511,22 @@ sequenceDiagram
 Signing doesn't go in the box either. A signature says a commit is mine, and
 with the key or its agent in reach, the coding agent could sign anything as me.
 Limiting the key, as for pushing, doesn't help: signing is the very thing it
-would be allowed to do. Two ways without it, to choose when it matters:
+would be allowed to do. So the host signs before pushing (proposed):
 
-- **Sign before pushing** (proposed). Commits in the box are unsigned, and the
-  host signs the ones not pushed yet, after showing them. `git commit-tree -S`
-  per commit and `git update-ref` do it without touching the files or the index
-  (_tested_ on a toy repository with an ssh key; merge commits not). A rebase
-  with `--gpg-sign` works too, but writes to the checkout while the agent works
-  in it. The commits get new hashes. The box needs signing off, else a commit
-  fails there (_tested_): through `GIT_CONFIG_COUNT`, as that also overrides the
-  project's read-only `.git/config`.
-- **Commit on the host**, in the popup. The box stages, the host commits and
-  signs. Nothing is rewritten, but there's no committing from nvim in the box,
-  and no commit hooks run on the host (see
-  [git](#git-in-a-shared-checkout)).
+- Commits in the box are unsigned, made with the hooks, and the host signs the
+  ones not pushed yet, after showing them. `git commit-tree -S` per commit and
+  `git update-ref` do it without touching the files or the index, and without
+  running hooks again (_tested_ on a toy repository with an ssh key; merge
+  commits not). A rebase with `--gpg-sign` works too, but writes to the
+  checkout while the agent works in it. The commits get new hashes.
+- The box needs signing off, else a commit fails there (_tested_): through
+  `GIT_CONFIG_COUNT`, as that also overrides the project's read-only
+  `.git/config`.
+- I sign what the agent wrote too, so the diff comes first.
 
-Either way I sign what the agent wrote too, so the diff comes first.
+Committing on the host instead, in the popup, would rewrite nothing, but
+pre-commit would then run on the host, or not at all (see
+[git](#git-in-a-shared-checkout)), so it's out (2026-12-12).
 
 If the box itself ever needs credentials (private dependencies while building),
 the proxy adds them: the box speaks plain HTTP to a name the proxy serves, which
@@ -589,18 +603,15 @@ The project's own image, run with our own arguments only.
 
 ### The host: config on a switch only
 
-`bin/` and `lib/` still run from the checkout, so an agent's edit there runs on
-the host at the next command. A second clone for the agent would solve it, but
-one checkout is preferred. So the host stops running from the checkout:
+Config no longer runs live from the checkout: it reaches the host on my switch,
+after I've reviewed what changed.
 
 ```mermaid
 flowchart LR
     edit["Edit in the box"] --> try["Switch in the box: try it"]
-    try --> commit["Commit"]
-    commit --> switch["nix-switch.sh on the host"]
-    switch --> diff{"Diff since the last<br/>activated commit: fine?"}
-    diff -->|no| stop(["Nothing changes"])
-    diff -->|yes| store["Config and scripts<br/>copied to the store"]
+    try --> review["Review the diff on the host"]
+    review --> switch["nix-switch.sh on the host"]
+    switch --> store["Config copied to the store"]
     store --> active(["Host runs the new config"])
 ```
 
@@ -608,18 +619,11 @@ flowchart LR
   the path inside the flake (`../. + "/${path}"`); Home Manager copies it to the
   store and links it from there. The same for every profile, boxes included: no
   config is linked live.
-- **Scripts:** `bin/` (on `PATH` through `home.sessionPath`), `lib/` and
-  whatever else uses `dotfilesDir` come from the store too. They find the
-  repository from their own path (`NIXFILES_REPO_DIR` in `lib/paths.sh`), which
-  would then be the store, so they need the checkout's path given. `PATH` gets a
-  fixed path that each switch repoints, like `nvim-nix/runtime`, so open shells
-  don't keep the old scripts.
-- **The commit, not the working tree:** a plain switch takes the working tree,
-  the agent's unstaged edits included. `nix-switch.sh` builds
-  `git+file://…?ref=HEAD` instead, which leaves unstaged and staged edits out
-  (_tested_ on a toy repository). As the agent can commit, it first shows the
-  diff since the last activated commit, recorded outside the checkout, and asks.
-  Same for `install.sh` and `nix-update.sh`.
+- **Open shells follow a switch** (2026-12-12): on the host, `PATH` has
+  `~/.nix-profile/bin` as `nix.sh` puts it, a link each switch repoints. Only in
+  a container does `config/bashrc` put the profile's resolved store path first,
+  for pre-commit, which refuses executables under `$HOME`; that pins a shell to
+  its generation, but a config change there means a new shell or box anyway.
 - **Programs that write to their config**, which the store refuses:
   - btop: `save_config_on_exit` turned off.
   - navi: writes `navi.log` beside its cheats; only `cheats/` is linked now,
@@ -629,7 +633,20 @@ flowchart LR
     lasting ones go in `config/claude/` and a switch.
   - lazy.nvim: its lock file is elsewhere already; the local plugins have no
     `doc/`, so it generates no help tags for them.
-- **The price:** a config change on the host takes a commit and a switch.
+- **Not done** (decided 2026-12-12), as not worth the complexity:
+  - Scripts from the store. `bin/` and `lib/` still run from the checkout, so an
+    edit there runs at the next command, without a switch. They change only
+    when I work on nixfiles, in its own box, and can't change by accident from
+    another project's. A guard in the scripts wouldn't help: the agent it
+    guards against could edit it too. The plan was the flake's source in the
+    store at a fixed path on `PATH`, with the checkout's path given to the
+    scripts that build from it or mount it.
+  - A switch from HEAD that first shows the diff since the last activated
+    commit. A switch builds the working tree, and I review before I switch.
+    Should it come back: `git+file://…?ref=HEAD` leaves unstaged edits out and
+    sets `self.rev`, which the generation could record (_tested_ on a toy
+    repository).
+- **The price:** a config change on the host takes a switch.
 
 ### nvim's plugins through Nix
 

@@ -61,28 +61,19 @@ Delete an item when it's done; git history keeps it.
   unused `targets.genericLinux.gpu`); `setAsDefaultBrowser` off while
   `mimeapps.list` is unmanaged.
 
-- 2026-12-02 · A switch doesn't reach shells already open: `config/bashrc:21`
-  puts `~/.nix-profile` resolved to its store path first on `PATH` (for
-  pre-commit, which rejects executables under `$HOME`), so open shells keep the
-  old generation's programs (bit us: the fixed Claude Code after the bwrap fix
-  only ran from new shells). Goal: open shells pick up a switch. Ideas: swap
-  the stale store path for the current one in `PROMPT_COMMAND` (a `readlink`
-  per prompt); a stable link outside `$HOME` (none exists:
-  `/nix/var/nix/profiles/per-user/$USER` is missing, Home Manager's profiles
-  are in `~/.local/state/nix/profiles`), if pre-commit checks the path as
-  found rather than resolved (check its `exe_exists`); or tell pre-commit
-  where node is instead.
-
 ## Now
 
-### 2026-12-08 · Devbox
+### 2026-12-12 · Devbox
 
 A container per project for the agent and me: goals, decisions, open questions
 and plan in `docs/devbox.md`. Read it before working on this, and keep it
 current: what gets built turns from plan into how it works. Now: step 1 of its
 plan, host config on a switch only. Config comes from the store (switched and
-checked 2026-12-08). Next in step 1: `bin/` and `lib/` from the store, then the
-switch from HEAD with its diff.
+checked 2026-12-08). Built 2026-12-12, to switch and check: open shells follow a
+switch (`config/bashrc` resolves the profile's path in containers only, for
+pre-commit), and `get-clipboard off` in tmux (checked by "To try" 6 in the doc).
+Dropped 2026-12-12: `bin/` and `lib/` from the store, and a switch from HEAD.
+Then step 2, nvim's plugins through Nix.
 
 ## Next
 
@@ -362,10 +353,11 @@ The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
   see them.
 - Still on proposals: Claude Code's own settings (`config/claude/`), which it
   refuses to write anyway, so `claude.sh` stays for those.
-- nixfiles caveat: its configs are linked live (`config/bashrc`,
-  `config/nvim`), so an edit there runs outside the sandbox at my next shell
-  or nvim start, before I've reviewed it. Step 1 of the devbox's plan ends
-  that.
+- nixfiles caveat: its configs come from the store since 2026-12-08, so an
+  edit there reaches the host only on my switch. `bin/` and `lib/` still run
+  from the checkout (decided 2026-12-12), so an edit there runs outside the
+  sandbox at my next command: review before running nixfiles' scripts while
+  Claude on the host has changes pending.
 
 Goal: one setup, done once, that serves Claude Code and Copilot CLI alike (see
 the devbox in Now). The agent may write in the project, as long as I can read
