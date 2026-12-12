@@ -67,13 +67,12 @@ Delete an item when it's done; git history keeps it.
 
 A container per project for the agent and me: goals, decisions, open questions
 and plan in `docs/devbox.md`. Read it before working on this, and keep it
-current: what gets built turns from plan into how it works. Now: step 1 of its
-plan, host config on a switch only. Config comes from the store (switched and
-checked 2026-12-08). Built 2026-12-12, to switch and check: open shells follow a
-switch (`config/bashrc` resolves the profile's path in containers only, for
-pre-commit), and `get-clipboard off` in tmux (checked by "To try" 6 in the doc).
-Dropped 2026-12-12: `bin/` and `lib/` from the store, and a switch from HEAD.
-Then step 2, nvim's plugins through Nix.
+current: what gets built turns from plan into how it works. Step 1 of its plan,
+host config on a switch only, is done (2026-12-12). Now: step 2, nvim's plugins
+through Nix. First, the inventory again (last done 2026-12-01; nixpkgs has moved
+since): per lazy.nvim spec, its nixpkgs attribute at the locked revision, its
+version against `lazy-lock.json` (blink.cmp first: ours needs blink.lib), and
+which ones need a flake input.
 
 ## Next
 

@@ -3,9 +3,9 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-12): designed; step 1 of the [plan](#plan) built, to switch and
-check. "Planned" below means just that. As parts get built, their section turns
-into how it works. Every claim marked _tested_ was tried, the rest comes from
+Status (2026-12-12): designed; step 1 of the [plan](#plan) done, step 2 next.
+"Planned" below means just that. As parts get built, their section turns into
+how it works. Every claim marked _tested_ was tried, the rest comes from
 documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
@@ -92,8 +92,8 @@ on the host. Each can change the design.
 5. The tmux popup: whether `pane_current_path` of a pane that runs podman is the
    project's directory. And whether signing works in it, with whatever the key
    asks for (passphrase, touch).
-6. `get-clipboard off` in the host's tmux (set 2026-12-12): that a clipboard
-   read from a pane gets no answer, and that copying still works.
+6. `get-clipboard off` in the host's tmux (set 2026-12-12; copying still
+   works, _tested_): that a clipboard read from a pane gets no answer.
 7. Filling a box's `/nix` volume from the host: `nix copy --to
    'local?root=<the volume's path>'` of the activation package's closure, then
    its `activate` in the box. Whether rootless podman's uid mapping and the
@@ -104,10 +104,10 @@ on the host. Each can change the design.
 
 1. **Host config on a switch only.** Useful by itself, as Claude on the host
    writes in nixfiles today. See [The host](#the-host-config-on-a-switch-only).
-   Built: config from the store (switched and checked 2026-12-08); open shells
-   following a switch, and `get-clipboard off` in tmux (see
-   [Starting a box](#starting-a-box)), both 2026-12-12. Left: switch and check
-   those two. Scripts from the store and a switch from HEAD were dropped.
+   Done: config from the store (2026-12-08); open shells following a switch,
+   and `get-clipboard off` in tmux (see [Starting a box](#starting-a-box)),
+   both switched and checked 2026-12-12. Scripts from the store and a switch
+   from HEAD were dropped.
 2. **nvim's plugins through Nix.** Touches the same modules as step 1 and needs
    no podman. See [nvim's plugins](#nvims-plugins-through-nix).
 3. **The experiments** above.
@@ -224,9 +224,9 @@ The box's shell runs in a pane of the host's tmux, so there's no tmux in the box
 program's clipboard read (OSC 52) with its newest paste buffer, as
 `get-clipboard` is `buffer` by default and `set-clipboard` is `on` in
 `config/tmux/tmux.conf` (its source). So the agent could read what was last
-copied in tmux, or through it in another box. `get-clipboard` goes `off`, and
-the self-check asks for the clipboard to see that nothing answers. Pasting stays
-Ctrl+Shift+V, where I decide what goes in.
+copied in tmux, or through it in another box. So `get-clipboard` is `off` in
+`tmux.conf` (2026-12-12), and the self-check asks for the clipboard to see that
+nothing answers. Pasting stays Ctrl+Shift+V, where I decide what goes in.
 
 The profile reaches the box through a `/nix` volume of its own (proposed
 2026-12-08), filled from the host, never from the internet:
@@ -624,6 +624,10 @@ flowchart LR
   a container does `config/bashrc` put the profile's resolved store path first,
   for pre-commit, which refuses executables under `$HOME`; that pins a shell to
   its generation, but a config change there means a new shell or box anyway.
+  Checked 2026-12-12: a bash started from a clean environment has no store
+  path. A tmux server keeps the `PATH` it started with and hands it to every
+  new pane, so one started from a shell with the old `bashrc` passed the store
+  path on until reset (`tmux set-environment -g PATH …`, or a new server).
 - **Programs that write to their config**, which the store refuses:
   - btop: `save_config_on_exit` turned off.
   - navi: writes `navi.log` beside its cheats; only `cheats/` is linked now,
