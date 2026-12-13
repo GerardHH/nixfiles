@@ -248,7 +248,7 @@ runs there.
   real warnings. The `.luarc.json` may fix that; see also the language
   servers item in Inbox.
 
-### 2026-12-12 · How I take in changes from Claude and Copilot
+### 2026-12-13 · How I take in changes from Claude and Copilot
 
 To explore (2026-11-17), after the devbox in Now: the agent works in a git
 worktree of its own, on its own branch, so its work arrives as a real merge
@@ -508,6 +508,18 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     works beside blink.cmp (it didn't once, cause not pinned down;
     agentic's README turns blink off in `AgenticInput` for that);
     `:checkhealth agentic`; then real rounds beside the terminal CLI.
+    As sessions now pile up in the background (2026-12-13), a session not
+    open in the current tab notifies when it finishes, fails or asks
+    permission (agentic's `on_response_complete` and
+    `on_request_permission` hooks in our spec; tested headless with
+    stand-in sessions, not yet in a real round). Steps left, in order:
+    each session's state in `<leader>al` (agentic's
+    `SessionNavigation.select`, a `vim.ui.select` with title, provider and
+    key only): waiting (`permission_manager:has_pending()`), working
+    (`is_generating`), done but unread (set from the hook), else idle;
+    then a lualine part with the counts (e.g. "1 working · 1 waiting"),
+    refreshed from the hooks. Maybe later a terminal bell when nvim has
+    no focus, so tmux flags the window.
   - sidekick.nvim (folke): the real CLIs (`claude`, `copilot`) in a
     terminal, with keys to send the file, selection or diagnostics;
     sessions in tmux survive restarts. No adapter, so no terms question.
