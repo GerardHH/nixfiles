@@ -2,12 +2,16 @@
     config,
     lib,
     pkgs,
+    unstable,
+    nvimPluginSources,
     link,
     ...
 }:
 let
     inherit (lib) attrValues concatMap filterAttrs;
-    inherit (pkgs.vimPlugins.nvim-treesitter) grammarPlugins;
+    # From unstable, like nvim-treesitter itself below: its queries have to fit the
+    # parsers, so both come from the same nixpkgs.
+    inherit (unstable.vimPlugins.nvim-treesitter) grammarPlugins;
 
     codelldb = pkgs.writeShellScriptBin "codelldb" ''
         exec ${pkgs.vscode-extensions.vadimcn.vscode-lldb}/share/vscode/extensions/vadimcn.vscode-lldb/adapter/codelldb "$@"
@@ -50,28 +54,82 @@ let
         '';
     };
 
-    # Only blink.cmp's build uses this, through $NVIM_NIX_RUNTIME/bin. It stays off
-    # PATH so it doesn't shadow a project's rustup toolchain, such as the one in
-    # the dev container image.
-    # TODO: Once nix manages nvim plugins, take blink.cmp from nixpkgs (or its own
-    # flake). That builds the fuzzy matcher in the derivation, so this can go.
-    rustToolchain = pkgs.buildEnv {
-        name = "nvim-nix-rust";
-        paths = [
-            pkgs.cargo
-            pkgs.rustc
-        ];
-        pathsToLink = [ "/bin" ];
-    };
-
     nvimRuntime = pkgs.symlinkJoin {
         name = "nvim-nix-runtime";
-        paths = [
-            manifest
-            rustToolchain
-        ]
-        ++ map (grammar: grammarPlugins.${grammar}) wanted;
+        paths = [ manifest ] ++ map (grammar: grammarPlugins.${grammar}) wanted;
     };
+
+    nixpkgsPlugins = with unstable.vimPlugins; {
+        "barbecue.nvim" = barbecue-nvim;
+        "blink.cmp" = blink-cmp;
+        "bullets.vim" = bullets-vim;
+        catppuccin = catppuccin-nvim;
+        "Comment.nvim" = comment-nvim;
+        "dressing.nvim" = dressing-nvim;
+        "flash.nvim" = flash-nvim;
+        friendly-snippets = friendly-snippets;
+        fzf-lua = fzf-lua;
+        "git-conflict.nvim" = git-conflict-nvim;
+        "gitsigns.nvim" = gitsigns-nvim;
+        goto-preview = goto-preview;
+        "inc-rename.nvim" = inc-rename-nvim;
+        "indent-blankline.nvim" = indent-blankline-nvim;
+        "lazy.nvim" = lazy-nvim;
+        "lazygit.nvim" = lazygit-nvim;
+        "live-preview.nvim" = live-preview-nvim;
+        "lualine.nvim" = lualine-nvim;
+        "mini.files" = mini-files;
+        "mini.operators" = mini-operators;
+        "mini.pairs" = mini-pairs;
+        "mini.splitjoin" = mini-splitjoin;
+        "mini.trailspace" = mini-trailspace;
+        neotest = neotest;
+        neotest-ctest = neotest-ctest;
+        "noice.nvim" = noice-nvim;
+        "none-ls.nvim" = none-ls-nvim;
+        "nui.nvim" = nui-nvim;
+        nvim-bqf = nvim-bqf;
+        nvim-dap = nvim-dap;
+        nvim-dap-ui = nvim-dap-ui;
+        nvim-dap-virtual-text = nvim-dap-virtual-text;
+        nvim-highlight-colors = nvim-highlight-colors;
+        nvim-lightbulb = nvim-lightbulb;
+        nvim-lspconfig = nvim-lspconfig;
+        nvim-navic = nvim-navic;
+        nvim-nio = nvim-nio;
+        nvim-notify = nvim-notify;
+        nvim-spider = nvim-spider;
+        nvim-surround = nvim-surround;
+        nvim-toggler = nvim-toggler;
+        nvim-treesitter = nvim-treesitter;
+        nvim-treesitter-textobjects = nvim-treesitter-textobjects;
+        nvim-ts-context-commentstring = nvim-ts-context-commentstring;
+        nvim-web-devicons = nvim-web-devicons;
+        "plenary.nvim" = plenary-nvim;
+        "render-markdown.nvim" = render-markdown-nvim;
+        "resession.nvim" = resession-nvim;
+        rustaceanvim = rustaceanvim;
+        "SchemaStore.nvim" = SchemaStore-nvim;
+        "tabout.nvim" = tabout-nvim;
+        "todo-comments.nvim" = todo-comments-nvim;
+        "trouble.nvim" = trouble-nvim;
+        vim-qml = vim-qml;
+        vim-visual-multi = vim-visual-multi;
+        "which-key.nvim" = which-key-nvim;
+    };
+
+    # The plugins nixpkgs lacks, built from the flake's inputs (flake.nix).
+    inputPlugins = lib.mapAttrs (
+        name: source:
+        unstable.vimUtils.buildVimPlugin {
+            pname = name;
+            version = "0-unstable-${source.shortRev}";
+            src = source;
+        }
+    ) nvimPluginSources;
+
+    # One directory of links, a link per plugin, for lazy.nvim's `dev.path`.
+    nvimPlugins = pkgs.linkFarm "nvim-nix-plugins" (nixpkgsPlugins // inputPlugins);
 in
 {
     imports = [
@@ -99,6 +157,11 @@ in
     # so new servers and grammars stayed missing until a fresh login.
     xdg.dataFile."nvim-nix/runtime".source = nvimRuntime;
     home.sessionVariables.NVIM_NIX_RUNTIME = "${config.xdg.dataHome}/nvim-nix/runtime";
+
+    # Beside the runtime, so config/nvim/init.lua finds it from $NVIM_NIX_RUNTIME
+    # and needs no variable of its own: shells started before the first switch
+    # with this directory don't have a new variable yet, but have that one.
+    xdg.dataFile."nvim-nix/plugins".source = nvimPlugins;
 
     xdg.configFile."nvim".source = link "config/nvim";
 }

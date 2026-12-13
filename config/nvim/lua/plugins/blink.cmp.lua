@@ -1,21 +1,10 @@
 return {
     "saghen/blink.cmp",
+    -- v1 from nixpkgs (home/modules/nvim.nix), with the fuzzy matcher built in
+    -- the derivation: no build hook here, and no blink.lib, which only v2 needs.
     dependencies = {
-        "saghen/blink.lib",
         "rafamadriz/friendly-snippets",
     },
-    -- cargo and rustc come from home/modules/nvim.nix, on PATH only for this build
-    -- so they don't shadow a project's rustup toolchain.
-    -- TODO: Once nix manages nvim plugins, take blink.cmp and blink.lib from nix
-    -- (via `dir =`). The fuzzy matcher is then built in the derivation, and this
-    -- hook and the toolchain in nvim.nix can go.
-    build = function()
-        local path = vim.env.PATH
-        vim.env.PATH = vim.env.NVIM_NIX_RUNTIME .. "/bin:" .. path
-        local ok, err = require("blink.cmp").build():pwait()
-        vim.env.PATH = path
-        if not ok then error(err) end
-    end,
     lazy = true,
     event = "InsertEnter",
     keys = { ":", "/" },

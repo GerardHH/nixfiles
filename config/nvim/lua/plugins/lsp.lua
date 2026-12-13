@@ -330,7 +330,6 @@ return {
     },
     {
         "kosayoda/nvim-lightbulb",
-        version = false,
         lazy = true,
         event = "LspAttach",
         opts = {

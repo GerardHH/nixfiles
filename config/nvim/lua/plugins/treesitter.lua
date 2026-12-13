@@ -7,8 +7,8 @@ end
 return {
     {
         "nvim-treesitter/nvim-treesitter",
-        branch = "main",
-        -- The main branch doesn't support lazy-loading.
+        -- The main branch (which home/modules/nvim.nix takes from nixpkgs) doesn't
+        -- support lazy-loading.
         lazy = false,
         config = function(plugin)
             -- Parsers come from nix, via home/modules/nvim.nix. Installing them with
@@ -86,7 +86,6 @@ return {
     },
     {
         "https://github.com/nvim-treesitter/nvim-treesitter-textobjects",
-        branch = "main",
         main = "nvim-treesitter-textobjects",
         lazy = true,
         keys = {

@@ -20,6 +20,34 @@
             url = "github:Mic92/sops-nix";
             inputs.nixpkgs.follows = "nixpkgs";
         };
+
+        # nvim plugins that nixpkgs lacks. home/modules/nvim.nix builds them with
+        # buildVimPlugin next to the ones it takes from nixpkgs-unstable; these are
+        # sources only, so `flake = false` keeps their own flakes (if any) out of
+        # our lock file. `nix-update.sh` moves them along with everything else.
+        agentic-nvim = {
+            url = "github:carlos-algms/agentic.nvim";
+            flake = false;
+        };
+        nvim-recorder = {
+            url = "github:chrisgrieser/nvim-recorder";
+            flake = false;
+        };
+        vim-highlighter = {
+            url = "github:azabiong/vim-highlighter";
+            flake = false;
+        };
+        # TODO: Proposed to go (docs/devbox.md, "nvim's plugins through Nix"): nvim's own
+        # syntax/log.vim, and rumdl's table alignment on save. Kept until decided,
+        # so the switch to Nix doesn't drop them on the side.
+        log-highlight-nvim = {
+            url = "github:fei6409/log-highlight.nvim";
+            flake = false;
+        };
+        markdown-table-mode-nvim = {
+            url = "github:Kicamon/markdown-table-mode.nvim";
+            flake = false;
+        };
     };
 
     outputs =
@@ -30,6 +58,11 @@
             fzf-tab-completion,
             nixgl,
             sops-nix,
+            agentic-nvim,
+            nvim-recorder,
+            vim-highlighter,
+            log-highlight-nvim,
+            markdown-table-mode-nvim,
             ...
         }:
         let
@@ -42,6 +75,10 @@
                     pkg:
                     builtins.elem (nixpkgs-unstable.lib.getName pkg) [
                         "claude-code"
+                        # nvim plugins (home/modules/nvim.nix) whose repositories have
+                        # no license, which nixpkgs counts as unfree.
+                        "git-conflict.nvim"
+                        "vim-qml"
                     ];
             };
 
@@ -66,8 +103,25 @@
                 home-manager.lib.homeManagerConfiguration {
                     inherit pkgs;
                     extraSpecialArgs = {
-                        inherit username fzf-tab-completion sops-nix;
+                        # unstable: nvim's plugins and grammars (home/modules/nvim.nix),
+                        # which follow nixpkgs-unstable rather than the release.
+                        inherit
+                            username
+                            fzf-tab-completion
+                            sops-nix
+                            unstable
+                            ;
                         dotfilesDir = "/home/${username}/nixfiles";
+                        # Sources of the nvim plugins nixpkgs lacks, keyed by lazy.nvim's
+                        # name for them (the repository's basename), which is also the
+                        # name nvim.nix links them under.
+                        nvimPluginSources = {
+                            "agentic.nvim" = agentic-nvim;
+                            "nvim-recorder" = nvim-recorder;
+                            "vim-highlighter" = vim-highlighter;
+                            "log-highlight.nvim" = log-highlight-nvim;
+                            "markdown-table-mode.nvim" = markdown-table-mode-nvim;
+                        };
                     };
                     modules = [ ./home/common.nix ] ++ modules;
                 };

@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "agentic-nvim": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794163466,
+        "narHash": "sha256-LfjVF0Elq0VQLxO3LQZKjt6IdsK2JvUlW8mw1EeA+Hk=",
+        "owner": "carlos-algms",
+        "repo": "agentic.nvim",
+        "rev": "4750d6ce4298b3018dd67f975a1457afbeeaa09f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "carlos-algms",
+        "repo": "agentic.nvim",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -52,6 +68,38 @@
         "owner": "nix-community",
         "ref": "release-26.05",
         "repo": "home-manager",
+        "type": "github"
+      }
+    },
+    "log-highlight-nvim": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1778088889,
+        "narHash": "sha256-nkExBiot2Z0JaBuzympYCWUX+493jRTFhgwJ6AZiNSo=",
+        "owner": "fei6409",
+        "repo": "log-highlight.nvim",
+        "rev": "b2e00cfd41ca94338265a595f3f3f423d9f9322e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fei6409",
+        "repo": "log-highlight.nvim",
+        "type": "github"
+      }
+    },
+    "markdown-table-mode-nvim": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797017471,
+        "narHash": "sha256-+yv93RdViwlwUxnZ2mJBV5f5lRm20eUVAkRusdDrm6w=",
+        "owner": "Kicamon",
+        "repo": "markdown-table-mode.nvim",
+        "rev": "e75c35486fc0d29ae703a11ff8a9639b53e7d913",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Kicamon",
+        "repo": "markdown-table-mode.nvim",
         "type": "github"
       }
     },
@@ -108,14 +156,35 @@
         "type": "github"
       }
     },
+    "nvim-recorder": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793190429,
+        "narHash": "sha256-e3MJTga+ykGIKbGVEv6jwKCjOgNHk/R04FXkbDA6R+A=",
+        "owner": "chrisgrieser",
+        "repo": "nvim-recorder",
+        "rev": "bbde095eef8d0beab4f0b0e242825305832d8c30",
+        "type": "github"
+      },
+      "original": {
+        "owner": "chrisgrieser",
+        "repo": "nvim-recorder",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
+        "agentic-nvim": "agentic-nvim",
         "fzf-tab-completion": "fzf-tab-completion",
         "home-manager": "home-manager",
+        "log-highlight-nvim": "log-highlight-nvim",
+        "markdown-table-mode-nvim": "markdown-table-mode-nvim",
         "nixgl": "nixgl",
         "nixpkgs": "nixpkgs",
         "nixpkgs-unstable": "nixpkgs-unstable",
-        "sops-nix": "sops-nix"
+        "nvim-recorder": "nvim-recorder",
+        "sops-nix": "sops-nix",
+        "vim-highlighter": "vim-highlighter"
       }
     },
     "sops-nix": {
@@ -150,6 +219,22 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
+        "type": "github"
+      }
+    },
+    "vim-highlighter": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790525982,
+        "narHash": "sha256-+dihpisdx2igBZCEAmMn1lzgtM+tLJ+lkuJ8R0VH5GE=",
+        "owner": "azabiong",
+        "repo": "vim-highlighter",
+        "rev": "55011575ca1d390d0cd524f2b78d018ce77ae3f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "azabiong",
+        "repo": "vim-highlighter",
         "type": "github"
       }
     }

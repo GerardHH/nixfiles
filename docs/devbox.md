@@ -3,10 +3,10 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-12): designed; step 1 of the [plan](#plan) done, step 2 under
-way (inventory done). "Planned" below means just that. As parts get built, their
-section turns into how it works. Every claim marked _tested_ was tried, the rest
-comes from documentation or source code, and _to try_ means neither.
+Status (2026-12-13): designed; steps 1 and 2 of the [plan](#plan) done.
+"Planned" below means just that. As parts get built, their section turns into
+how it works. Every claim marked _tested_ was tried, the rest comes from
+documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -108,9 +108,10 @@ on the host. Each can change the design.
    and `get-clipboard off` in tmux (see [Starting a box](#starting-a-box)),
    both switched and checked 2026-12-12. Scripts from the store and a switch
    from HEAD were dropped.
-2. **nvim's plugins through Nix.** Touches the same modules as step 1 and needs
-   no podman. See [nvim's plugins](#nvims-plugins-through-nix), which has its
-   own steps. Inventory done (2026-12-12); next, the flake and `nvim.nix`.
+2. **nvim's plugins through Nix.** See
+   [nvim's plugins](#nvims-plugins-through-nix). Done: switched 2026-12-13,
+   nvim and agentic.nvim run on it. Left: removing lazy.nvim's old clones from
+   `~/.local/share/nvim`.
 3. **The experiments** above.
 4. **The nixfiles box**: launcher (`bin/nix-devcontainer.sh` becomes `devbox`),
    proxy, default image, Nix in the box, Claude.
@@ -655,13 +656,13 @@ flowchart LR
 
 ### nvim's plugins through Nix
 
-Plugins come from nixpkgs-unstable instead of lazy.nvim's git clones. They then
-arrive in a box with the profile: read-only, at fixed versions, built already,
-and without GitHub on the list.
+Plugins come from nixpkgs-unstable instead of lazy.nvim's git clones, with the
+profile: read-only, at the versions `flake.lock` pins, built already, and
+without GitHub on the list. In use on the host since 2026-12-13.
 
 ```mermaid
 flowchart LR
-    nixpkgs["57 plugins from nixpkgs-unstable"] --> farm["One directory of links,<br/>named as lazy.nvim names them"]
+    nixpkgs["56 plugins from nixpkgs-unstable"] --> farm["One directory of links,<br/>named as lazy.nvim names them"]
     inputs["5 plugins from flake inputs,<br/>buildVimPlugin"] --> farm
     farm --> runtime["~/.local/share/nvim-nix/plugins"]
     runtime --> lazy["lazy.nvim: loads, never clones"]
@@ -671,17 +672,72 @@ flowchart LR
 - **Who does what:** Nix decides what exists (plugins, versions, per-profile
   flags). Lua keeps all behaviour, simple opts too. Not nixvim or nvf, which put
   the config in Nix; nixCats-nvim is the same idea as a framework.
-- **Versions:** whatever nixpkgs-unstable has, newer or older than what we run
-  now; a flake input only for a plugin nixpkgs lacks (decided 2026-12-12).
-- **In nixpkgs-unstable:** 57 of the 62 plugins the specs name, lazy.nvim
-  included (inventory 2026-12-12, at the locked `c555305` of 2026-12-01). Not:
-  agentic.nvim, log-highlight.nvim, markdown-table-mode.nvim, nvim-recorder and
-  vim-highlighter. The local three (agent-review, neotest-testmate,
-  nvim.difftool) stay `dir =`.
-  - The five missing (2026-12-12). Flake inputs for agentic.nvim and
-    nvim-recorder (decided), and for vim-highlighter: nixpkgs has nothing like
-    it (persistent highlights of words in several colours, with jumps between
-    them; vim-mark and vim-interestingwords aren't in it either).
+- **Versions:** whatever nixpkgs-unstable has; a flake input only for a plugin
+  nixpkgs lacks (decided 2026-12-12). `nix-update.sh` moves them all at once.
+- **The directory:** `home/modules/nvim.nix` builds a `linkFarm` of every
+  plugin the specs name, dependencies included (a `linkFarm` doesn't follow a
+  plugin's own `dependencies`), each under lazy.nvim's name for it: the
+  repository's basename or the spec's `name` (`catppuccin`, `blink.cmp`, where
+  the nixpkgs attributes are `catppuccin-nvim`, `blink-cmp`). It's linked at
+  `~/.local/share/nvim-nix/plugins`, beside `nvim-nix/runtime`, and `init.lua`
+  finds it from `$NVIM_NIX_RUNTIME`, so it needs no variable of its own.
+  `unstable` reaches the module through `extraSpecialArgs` in `flake.nix`.
+- **From flake inputs:** agentic.nvim, nvim-recorder and vim-highlighter, which
+  nixpkgs lacks (nothing like vim-highlighter either: persistent highlights of
+  words in several colours, with jumps between them), and log-highlight.nvim
+  and markdown-table-mode.nvim until their removal is decided (below). They're
+  `flake = false` inputs, handed to `nvim.nix` as `nvimPluginSources` (keyed
+  by lazy.nvim's name), which builds them with unstable's `buildVimPlugin`.
+  That generates their help tags, and its require check loads every Lua module
+  in a bare nvim, failing the build on one that doesn't load (tests are
+  skipped); `nvimSkipModules` would name such a module. All five pass.
+- **Unfree:** nixpkgs counts a plugin without a license as unfree:
+  git-conflict.nvim and vim-qml, allowed by name on unstable in `flake.nix`.
+  The evaluation refuses a new one until it's in that list.
+- **lazy.nvim** stays, and with it the specs. `init.lua` takes lazy.nvim from
+  the directory, and `dev = { path, patterns = { "" }, fallback = false }`
+  sends every plugin with a URL there, never to a clone (decided 2026-12-12):
+  a missing plugin shows as not installed. Without `$NVIM_NIX_RUNTIME`, nvim
+  starts with no plugins and says so. Off: the update `checker` and luarocks
+  (`rocks.enabled`). lazy's lock file can't be turned off, but as all plugins
+  are local it has nothing to record; it stays in `stdpath("data")`, out of the
+  read-only config. The specs have no `branch`, `version` or `build`, which do
+  nothing for plugins from the directory.
+- **blink.cmp:** 1.10.2 from the `v1` branch (we ran v2 from `main`, which needs
+  blink.lib), with the fuzzy matcher built in the derivation
+  (`target/release/libblink_cmp_fuzzy.so`), so the spec has no build hook and
+  `nvim.nix` no Rust toolchain. blink picks the Rust matcher (_tested_
+  2026-12-13). Its frecency database stays in `~/.local/share/nvim/blink`.
+- **Grammars:** from unstable, as nvim-treesitter is, so its queries fit the
+  parsers. nvim-treesitter's spec adds its own `runtime/` (the queries) to the
+  runtimepath, so `nvim.nix` takes only the parser plugins.
+- **Local plugins:** agent-review, neotest-testmate and nvim.difftool stay
+  `dir =` in their specs. Trying a plugin: `dir =` on a clone, or add it to the
+  directory.
+- **Adding a plugin:** its spec, and an entry in `nixpkgsPlugins` in `nvim.nix`
+  under lazy.nvim's name for it. Not in nixpkgs: an input in `flake.nix` and an
+  entry in `nvimPluginSources` instead. Matching our specs to nixpkgs went by
+  repository URL, not by name, as some have moved (mini.\* to `nvim-mini`,
+  bullets.vim to `bullets-vim`, nvim-dap to Codeberg); the ones nixpkgs builds
+  from luarocks (fzf-lua, gitsigns, neotest, nvim-nio, nvim-web-devicons,
+  rustaceanvim) carry an archive URL, so look those up by attribute. Where two
+  attributes match, take the one on `main`: `nvim-treesitter`, not its
+  `-legacy`. For a rerun: lazy.nvim's list of specs from a headless nvim
+  (`require("lazy.core.config").spec.plugins`), and nixpkgs' `vimPlugins`
+  evaluated from the store with `nix-instantiate --store dummy://
+  --readonly-mode` (the sandbox can't reach the daemon).
+- **Read-only directories:** a plugin that writes into its own directory at
+  runtime fails; none seen so far. lazy.nvim's docs task runs `:helptags` on
+  local plugins in `:Lazy build` and `:Lazy update`, which would fail on the
+  store (_to try_; neither is needed now).
+- **`:checkhealth lazy`** warns about existing packages in
+  `~/.local/share/nvim/site/pack/core`: an empty `opt/` there, which nvim's
+  `vim.pack` creates on any `vim.pack.get()` call. catppuccin makes one only
+  with `auto_integrations`, which our spec leaves off. Removing the directory
+  clears the warning; if it comes back, something calls `vim.pack`.
+- **Open:**
+  - nvim itself comes from nixos-26.05 (0.12.4); unstable has 0.12.6. Move it to
+    unstable with its plugins?
   - log-highlight.nvim can go (proposed): nvim ships `syntax/log.vim`, the
     former vim-log-highlighting log-highlight.nvim grew from, and gives `*.log`
     the `log` filetype itself. We use none of the plugin's options. No
@@ -690,76 +746,19 @@ flowchart LR
     aligns tables on save with MD060 `style = "aligned"`, on in `.rumdl.toml`
     here (off by default, so per project). The plugin aligned while typing,
     after `:Mtm`. nixpkgs has vim-table-mode and md-table-tidy.nvim, should
-    that be missed.
-  - Matched by repository URL, not by name. Some have moved (mini.\* to
-    `nvim-mini`, bullets.vim to `bullets-vim`, nvim-dap to Codeberg), and the
-    ones nixpkgs builds from luarocks (fzf-lua, gitsigns, neotest, nvim-nio,
-    nvim-web-devicons, rustaceanvim) carry an archive URL, so look those up by
-    attribute.
-  - Where two attributes match: `nvim-treesitter` and
-    `nvim-treesitter-textobjects`, which follow `main` as ours do, not their
-    `-legacy`; `indent-blankline-nvim`; `render-markdown-nvim`.
-  - Against our clones' `HEAD`: 31 the same, 8 newer, 17 older, blink.cmp
-    another branch. Newer worth a look: rustaceanvim 6.8.0 → 9.2.2, three major
-    versions (check `lsp.lua` against its changelog). Older by most:
-    nvim-web-devicons (0.100 from 2024-05, 123 commits; newer file types lose
-    their icons), gitsigns (2026-03, 65), catppuccin (16), mini.files (14).
-    lazy.nvim, git-conflict and nvim-toggler are 4 behind.
-  - mini.icons (0.18.0 in nixpkgs) in place of nvim-web-devicons (proposed).
-    which-key, fzf-lua, render-markdown, trouble and mini.files use it
+    that be missed. Dropping either is its input and its entry in
+    `nvimPluginSources` in `flake.nix`, and its spec.
+  - mini.icons (0.18.0 in nixpkgs) in place of nvim-web-devicons (proposed),
+    whose nixpkgs version is from 2024-05 (newer file types lack icons).
+    which-key, fzf-lua, render-markdown, trouble and mini.files use mini.icons
     themselves; lualine and barbecue only know nvim-web-devicons, which
     `MiniIcons.mock_nvim_web_devicons()` stands in for. The specs that name
-    nvim-web-devicons as a dependency name mini.icons instead.
-  - The method, for a rerun: lazy.nvim's own list of specs from a headless nvim
-    (`require("lazy.core.config").spec.plugins`), nixpkgs' `vimPlugins`
-    evaluated from the store with `nix-instantiate --store dummy://
-    --readonly-mode` (the sandbox can't reach the daemon), and
-    `git merge-base --is-ancestor` in the clones.
-- **blink.cmp:** we run v2 from `main`, unreleased, which needs blink.lib.
-  nixpkgs has 1.10.2 from the `v1` branch, with the fuzzy matcher built in
-  (`target/release`). Our options all exist in 1.10.2 (checked in its source).
-  v1 schedules the `cmp.*` calls, where v2 returns their result; our `<Tab>`
-  function returns `cmp.accept()` and the like, _to try_. So blink.lib leaves
-  the spec too.
-- **Grammars:** `nvim.nix` takes `grammarPlugins` from `pkgs`, which is
-  nixos-26.05. With nvim-treesitter from unstable, its queries have to fit the
-  parsers, so the grammars come from unstable too.
-- **nvim itself** comes from nixos-26.05 (0.12.4); unstable has 0.12.6. Open:
-  move it to unstable with its plugins.
-- **Directory:** `home/modules/nvim.nix` builds a `linkFarm` keyed by lazy's
-  plugin name (repository basename or `name`: `catppuccin`, `blink.cmp`; the
-  nixpkgs attributes differ: `catppuccin-nvim`, `blink-cmp`), linked at a fixed
-  path next to `nvim-nix/runtime`. A `linkFarm` doesn't follow a plugin's
-  `dependencies`, so every name a spec asks for, dependencies included, is in
-  the list. Unstable reaches the module through `extraSpecialArgs` in
-  `flake.nix`, where `unstable` is already imported for claude-code.
-- **lazy.nvim** stays, and with it the specs:
-  `dev = { path, patterns = { "" }, fallback = false }` points at that
-  directory, and `init.lua` takes lazy.nvim itself from there. No clone as a
-  fallback (decided 2026-12-12): without Nix, the other plugins would be missing
-  anyway. Off: the update `checker`, luarocks (`rocks.enabled`), and lazy's lock
-  file, as `flake.lock` leads (decided 2026-12-12). `branch` and `version` in
-  the specs no longer do anything for plugins from the directory, so they go.
-- **Goes away:** `build` in `blink.cmp.lua` and the Rust toolchain in
-  `nvim.nix`, as the matcher is built in the derivation.
-- **Read-only directories:** nixpkgs and `buildVimPlugin` generate help tags at
-  build time. Check that no plugin writes into its own directory at runtime.
-- **Trying a plugin:** add it to the directory, or use `dir =` on a clone.
-  Updating is `nix-update.sh`, for all at once.
-- **Steps:**
-  1. Inventory: done 2026-12-12, above.
-  2. `flake.nix`: unstable passed to the modules; the missing plugins we keep
-     as `flake = false` inputs.
-  3. `nvim.nix`: the directory, grammars from unstable, the Rust toolchain out.
-  4. `init.lua` and the specs, as above.
-  5. Check: the sandbox can only evaluate, so `home-manager build` runs on the
-     host. Then a headless nvim on the built directory, with scratch XDG
-     directories: `:checkhealth lazy`, every spec found, blink's matcher loaded.
-  6. My switch. Then the old clones go: `~/.local/share/nvim/lazy`,
-     `lazy-rocks`, and a stray `lazylazy.nvim` beside them. The clones hold
-     three plugins no spec names any more (mini.bufremove, mini.move,
-     vim-maximizer), and the lock file `init.lua` names doesn't exist.
-  7. This section turns from plan into how it works.
+    nvim-web-devicons as a dependency would name mini.icons instead.
+  - rustaceanvim went from 6.8.0 to 9.2.2 in the move, three major versions:
+    check `lsp.lua` against its changelog.
+  - blink v1 schedules the `cmp.*` calls, where v2 returned their result; our
+    `<Tab>` function returns `cmp.accept()` and the like (_to try_: accepting
+    and jumping through a snippet with `<Tab>`).
 
 ## What we learned
 

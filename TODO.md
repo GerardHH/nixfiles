@@ -63,18 +63,19 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-12 · Devbox
+### 2026-12-13 · Devbox
 
 A container per project for the agent and me: goals, decisions, open questions
 and plan in `docs/devbox.md`. Read it before working on this, and keep it
-current: what gets built turns from plan into how it works. Step 1 of its plan,
-host config on a switch only, is done (2026-12-12). Now: step 2, nvim's plugins
-through Nix, a few sessions' work, with its own steps in the doc's "nvim's
-plugins through Nix". Inventory done (2026-12-12). Next: the flake (unstable to
-the modules, the missing plugins we keep as inputs), then `nvim.nix`. Open: nvim
-itself from unstable too (it's on nixos-26.05 now); the proposals there
-(dropping log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
-nvim-web-devicons).
+current: what gets built turns from plan into how it works. Steps 1 and 2 of its
+plan are done: host config on a switch only (2026-12-12), and nvim's plugins
+through Nix (switched 2026-12-13). Left from step 2: removing lazy.nvim's old
+clones (`lazy`, `lazy-rocks`, `lazylazy.nvim` in `~/.local/share/nvim`) and the
+empty `site/pack/core` there that `:checkhealth lazy` warns about. Its open
+items are in the doc's "nvim's plugins through Nix": nvim itself from unstable,
+dropping log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
+nvim-web-devicons, rustaceanvim's three major versions, `<Tab>` in blink v1.
+Next: step 3, the experiments, scripts for me to run on the host.
 
 ## Next
 
@@ -1026,11 +1027,11 @@ Then in nvim:
 - tiny-inline-diagnostic.nvim: nicer inline diagnostics.
 - nvim-chainsaw: insert and remove log statements.
 
-### 2026-12-01 · nvim without lazy.nvim
+### 2026-12-13 · nvim without lazy.nvim
 
-Once Nix brings the plugins ("nvim's plugins through Nix" in `docs/devbox.md`),
-lazy.nvim mostly just loads them. It stays for now, as the rewrite isn't needed
-for the devbox. Dropping it is possible later, from the same directory of
+Nix brings the plugins now ("nvim's plugins through Nix" in `docs/devbox.md`),
+so lazy.nvim mostly just loads them. It stays for now, as the rewrite isn't
+needed for the devbox. Dropping it is possible later, from the same directory of
 plugins, and changes all plugin files:
 
 - Nix puts the plugins on the packpath (`pack/nix/{start,opt}`), and the config
