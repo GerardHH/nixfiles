@@ -1014,13 +1014,15 @@ Then in nvim:
   and sequence diagrams as ASCII; no plugin known, a keymap could pipe the block
   under the cursor into a float. Needs neither Ghostty nor passthrough.
 
-### 2026-11-14 · nvim plugins to evaluate
+### 2026-12-13 · nvim plugins to evaluate
 
 - snacks.nvim (folke): a bundle of small modules (picker, image, notifier,
-  dashboard, words, …), each enabled on its own. Its `image` module is a
-  candidate for "Ghostty, for Mermaid diagrams and pictures in nvim" above, its
-  `words` for the `]]`/`[[` wish in "nvim wishes" in Next; its picker overlaps
-  fzf-lua.
+  dashboard, words, …), each enabled on its own. Installed since 2026-12-13
+  for `bufdelete` (`<leader>bq`/`bo`/`ba`,
+  `config/nvim/lua/plugins/snacks.lua`), lazy-loaded on those keys with every
+  other module off. Its `image` module is a candidate for "Ghostty, for
+  Mermaid diagrams and pictures in nvim" above, its `words` for the `]]`/`[[`
+  wish in "nvim wishes" in Next; its picker overlaps fzf-lua.
 - nvim-hlslens: match index next to search results.
 - blink-ripgrep.nvim: blink.cmp source with words from the whole project.
 - treesj: split/join on treesitter nodes; overlaps mini.splitjoin.
@@ -1109,21 +1111,6 @@ any option below. Options:
 
 Look into noctalia when picking a window manager (the Super layer); maybe after
 moving to NixOS, maybe not.
-
-### 2026-10-03 · `<leader>ba` fails on terminal buffers
-
-Overseer related; overseer is disabled for now (`enabled = false` in
-`config/nvim/lua/plugins/task.lua`). The error went away after an nvim restart,
-so whether overseer opened the terminal is still open. Cause not found:
-overseer's own task buffers are unlisted scratch buffers from `nvim_open_term`,
-while the `term://…:/usr/bin/sh` name is what `:terminal` with shell
-`/usr/bin/sh` produces. `%bd` stops at the first buffer `:bdelete` refuses (E89:
-a terminal with a running job, or a modified buffer), so the current buffer
-stays open too; `<leader>bo` (`%bd | e# | bd#`) breaks the same way. Fix drafted
-(not applied): a `delete_buffers(keep)` helper in `config/nvim/lua/keymaps.lua`
-that runs `pcall(vim.cmd.bdelete, buf)` on each listed buffer, current one last,
-and lists what it kept. Recommended: skip refused buffers rather than
-force-delete.
 
 ### 2026-10-03 · Register each test case with CTest (for the team)
 

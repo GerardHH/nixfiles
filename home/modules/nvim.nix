@@ -110,6 +110,7 @@ let
         "resession.nvim" = resession-nvim;
         rustaceanvim = rustaceanvim;
         "SchemaStore.nvim" = SchemaStore-nvim;
+        "snacks.nvim" = snacks-nvim;
         "tabout.nvim" = tabout-nvim;
         "todo-comments.nvim" = todo-comments-nvim;
         "trouble.nvim" = trouble-nvim;

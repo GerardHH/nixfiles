@@ -31,10 +31,6 @@ keymap(
     { desc = "Move selection up", silent = true }
 )
 
-keymap("n", "<leader>bq", "<CMD>bd<CR>", { desc = "Buffer close current" })
-keymap("n", "<leader>bo", "<CMD>%bd | e# | bd#<CR>", { desc = "Buffer close others" })
-keymap("n", "<leader>ba", "<CMD>%bd<CR>", { desc = "Buffer close all" })
-
 -- Resize with arrows
 keymap("n", "<C-Up>", ":resize +2<CR>", { desc = "Expand current view horizontally" })
 keymap("n", "<C-Down>", ":resize -2<CR>", { desc = "Shrink current view horizontally" })
