@@ -35,6 +35,17 @@ return {
             },
         },
     },
+    config = function(_, opts)
+        require("agentic").setup(opts)
+
+        -- A new or restored session don't asks whether to keep the current one in
+        -- the background or destroy it. Always keep it.
+        local session_registry = require("agentic.session_registry")
+        session_registry.choose_session_lifecycle = function(_, _, on_selected)
+            -- `false` is agentic's "Keep current session in the background".
+            on_selected(false)
+        end
+    end,
     keys = {
         {
             "<leader>aa",

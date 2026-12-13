@@ -491,8 +491,13 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     panel too tall, so that's dropped for now. lualine shows its windows as
     panels, like dap-ui's; render-markdown draws the chat (`AgenticChat` in
     its `file_types`, in `config/nvim/lua/plugins/markdown.lua`). Sessions
-    start in auto mode. `/` commands don't work from its prompt (`/effort
-    high` reached Claude as plain text, 2026-11-19); fine, effort goes
+    start in auto mode. A new or restored session keeps the current one in
+    the background without asking (our override of agentic's internal
+    `choose_session_lifecycle`; check it after an update). Destroying one
+    (`<leader>aK`) sends the adapter `session/cancel` only, never
+    `session/close`, so its `claude` process lives until nvim quits. `/`
+    commands don't work from its prompt (`/effort high` reached Claude as
+    plain text, 2026-11-19); fine, effort goes
     through `<leader>ae`. It may have been the session's first prompt, which
     agentic sends with an extra block after it (its source); try one later in a
     session. Usage: the chat's winbar shows context used and the session's
