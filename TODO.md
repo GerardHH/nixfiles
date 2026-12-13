@@ -511,15 +511,16 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     As sessions now pile up in the background (2026-12-13), a session not
     open in the current tab notifies when it finishes, fails or asks
     permission (agentic's `on_response_complete` and
-    `on_request_permission` hooks in our spec; tested headless with
-    stand-in sessions, not yet in a real round). Steps left, in order:
-    each session's state in `<leader>al` (agentic's
-    `SessionNavigation.select`, a `vim.ui.select` with title, provider and
-    key only): waiting (`permission_manager:has_pending()`), working
-    (`is_generating`), done but unread (set from the hook), else idle;
-    then a lualine part with the counts (e.g. "1 working · 1 waiting"),
-    refreshed from the hooks. Maybe later a terminal bell when nvim has
-    no focus, so tmux flags the window.
+    `on_request_permission` hooks in our spec; it reads three of
+    agentic's internals). Each session's state in `<leader>al` and in the
+    status line goes upstream instead of a version of our own built on
+    agentic's internals (decided 2026-12-13). That and three more wishes
+    (the prompt keeping its height, an option to always keep the current
+    session, destroy sending `session/close`) are in
+    `docs/agentic-nvim-wishlist.md`: per wish the findings, a draft post
+    for the author, our workaround and what stays ours if declined. Parked
+    as a side quest; next, when there's time: check upstream for what newer
+    versions already cover (the doc's first section), then post.
   - sidekick.nvim (folke): the real CLIs (`claude`, `copilot`) in a
     terminal, with keys to send the file, selection or diagnostics;
     sessions in tmux survive restarts. No adapter, so no terms question.
