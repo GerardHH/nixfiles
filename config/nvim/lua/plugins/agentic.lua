@@ -92,6 +92,51 @@ local function keep_prompt_heights()
     })
 end
 
+--- Give the chat back its width after the last window beside it closes.
+local function keep_chat_width()
+    local widget_registry = require("agentic.ui.widget_registry")
+
+    vim.api.nvim_create_autocmd("WinClosed", {
+        group = vim.api.nvim_create_augroup("agentic_chat_width", { clear = true }),
+        desc = "Give the agentic chat back its width after the last window beside it closes",
+        callback = function(event)
+            local closed_window_id = tonumber(event.match)
+            if not closed_window_id or not vim.api.nvim_win_is_valid(closed_window_id) then return end
+            if vim.api.nvim_win_get_config(closed_window_id).relative ~= "" then return end
+            if widget_registry.get(vim.api.nvim_win_get_buf(closed_window_id)) then return end
+            local tabpage = vim.api.nvim_win_get_tabpage(closed_window_id)
+            --- @type table<table, integer>
+            local chat_width_by_widget = {}
+            for _, window_id in ipairs(vim.api.nvim_tabpage_list_wins(tabpage)) do
+                local widget = widget_registry.get(vim.api.nvim_win_get_buf(window_id))
+                if widget and widget.win_nrs.chat == window_id and widget.current_position ~= "bottom" then
+                    chat_width_by_widget[widget] = vim.api.nvim_win_get_width(window_id)
+                end
+            end
+            if next(chat_width_by_widget) == nil then return end
+
+            vim.schedule(function()
+                for widget, wanted_width in pairs(chat_width_by_widget) do
+                    local chat_window_id = widget.win_nrs.chat
+                    if
+                        chat_window_id
+                        and vim.api.nvim_win_is_valid(chat_window_id)
+                        and vim.api.nvim_win_get_width(chat_window_id) ~= wanted_width
+                    then
+                        if vim.api.nvim_win_get_width(chat_window_id) == vim.o.columns then
+                            local empty_buffer = vim.api.nvim_create_buf(true, false)
+                            if not widget:open_editor_window(empty_buffer) then
+                                vim.api.nvim_buf_delete(empty_buffer, { force = true })
+                            end
+                        end
+                        vim.api.nvim_win_set_width(chat_window_id, wanted_width)
+                    end
+                end
+            end)
+        end,
+    })
+end
+
 return {
     "carlos-algms/agentic.nvim",
     cond = vim.fn.executable("claude-agent-acp") == 1,
@@ -160,6 +205,7 @@ return {
         end
 
         keep_prompt_heights()
+        keep_chat_width()
     end,
     keys = {
         {
