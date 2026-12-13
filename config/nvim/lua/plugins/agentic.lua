@@ -16,6 +16,82 @@ local function notify_unless_shown(session_key, message, level)
     vim.notify(session_name .. ": " .. message, level, { title = "Agent" })
 end
 
+--- Give the prompt back its height after a split closes.
+local function keep_prompt_heights()
+    local agentic_config = require("agentic.config")
+    if agentic_config.windows.position == "bottom" then return end
+
+    --- @type table<integer, integer>
+    local prompt_height_by_window = {}
+    --- @type table<integer, string>
+    local layout_by_tabpage = {}
+
+    --- @param window_id integer
+    --- @return boolean
+    local function is_split(window_id) return vim.api.nvim_win_get_config(window_id).relative == "" end
+
+    --- @param window_id integer
+    --- @return boolean
+    local function is_prompt_window(window_id)
+        return vim.api.nvim_win_is_valid(window_id)
+            and is_split(window_id)
+            and vim.bo[vim.api.nvim_win_get_buf(window_id)].filetype == "AgenticInput"
+    end
+
+    --- @param tabpage integer
+    --- @return string
+    local function layout_of(tabpage)
+        -- Floats (pickers, notifications, agentic's hidden chat windows) come and
+        -- go without resizing anything, so only splits count.
+        local split_count = #vim.tbl_filter(is_split, vim.api.nvim_tabpage_list_wins(tabpage))
+        return split_count .. "x" .. vim.o.lines
+    end
+
+    local augroup = vim.api.nvim_create_augroup("agentic_prompt_height", { clear = true })
+
+    vim.api.nvim_create_autocmd("WinResized", {
+        group = augroup,
+        desc = "Remember the agentic prompt's height after resizing it",
+        callback = function()
+            local tabpage = vim.api.nvim_get_current_tabpage()
+            local current_layout = layout_of(tabpage)
+            local layout_unchanged = layout_by_tabpage[tabpage] == current_layout
+            layout_by_tabpage[tabpage] = current_layout
+            if not layout_unchanged then return end
+
+            for _, window_id in ipairs(vim.v.event.windows) do
+                if is_prompt_window(window_id) then
+                    prompt_height_by_window[window_id] = vim.api.nvim_win_get_height(window_id)
+                end
+            end
+        end,
+    })
+
+    vim.api.nvim_create_autocmd("WinClosed", {
+        group = augroup,
+        desc = "Give the agentic prompt back its height after a split closes",
+        callback = function(event)
+            local closed_window_id = tonumber(event.match)
+            if not closed_window_id or not vim.api.nvim_win_is_valid(closed_window_id) then return end
+            prompt_height_by_window[closed_window_id] = nil
+            local tabpage = vim.api.nvim_win_get_tabpage(closed_window_id)
+
+            -- `WinClosed` fires before the close; the rows move after it.
+            vim.schedule(function()
+                if not vim.api.nvim_tabpage_is_valid(tabpage) then return end
+                for _, window_id in ipairs(vim.api.nvim_tabpage_list_wins(tabpage)) do
+                    if is_prompt_window(window_id) then
+                        local wanted_height = prompt_height_by_window[window_id] or agentic_config.windows.input.height
+                        if vim.api.nvim_win_get_height(window_id) ~= wanted_height then
+                            vim.api.nvim_win_set_height(window_id, wanted_height)
+                        end
+                    end
+                end
+            end)
+        end,
+    })
+end
+
 return {
     "carlos-algms/agentic.nvim",
     cond = vim.fn.executable("claude-agent-acp") == 1,
@@ -82,6 +158,8 @@ return {
             -- `false` is agentic's "Keep current session in the background".
             on_selected(false)
         end
+
+        keep_prompt_heights()
     end,
     keys = {
         {
