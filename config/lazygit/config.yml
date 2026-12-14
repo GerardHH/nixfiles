@@ -44,3 +44,9 @@ os:
 keybinding:
   universal:
     optionMenu-alt1: "<F1>"
+  # Fixup rewrites history at once (it merges the commit into the one below),
+  # so it moves from the easily mistyped `f` to `F`. `f` takes over `F`'s
+  # "create fixup commit", which only opens a menu and adds a commit on top.
+  commits:
+    markCommitAsFixup: "F"
+    createFixupCommit: "f"
