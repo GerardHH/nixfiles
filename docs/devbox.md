@@ -622,10 +622,14 @@ flowchart LR
   store and links it from there. The same for every profile, boxes included: no
   config is linked live.
 - **Open shells follow a switch** (2026-12-12): on the host, `PATH` has
-  `~/.nix-profile/bin` as `nix.sh` puts it, a link each switch repoints. Only in
-  a container does `config/bashrc` put the profile's resolved store path first,
-  for pre-commit, which refuses executables under `$HOME`; that pins a shell to
-  its generation, but a config change there means a new shell or box anyway.
+  `~/.nix-profile/bin` as `nix.sh` puts it, a link each switch repoints. For
+  pre-commit, which refuses executables under `$HOME` (it doesn't resolve
+  links), `config/bashrc` puts a path outside `$HOME` first. On the host
+  (2026-12-14, while pre-commit still runs there) that's
+  `$XDG_RUNTIME_DIR/nix-profile/bin`, a link to `~/.nix-profile` that each
+  shell recreates when the tmpfs lost it, so it follows a switch too. In a
+  container it's the profile's resolved store path; that pins a shell to its
+  generation, but a config change there means a new shell or box anyway.
   Checked 2026-12-12: a bash started from a clean environment has no store
   path. A tmux server keeps the `PATH` it started with and hands it to every
   new pane, so one started from a shell with the old `bashrc` passed the store
