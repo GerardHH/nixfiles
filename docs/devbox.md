@@ -3,9 +3,10 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-13): designed; steps 1 and 2 of the [plan](#plan) done.
-"Planned" below means just that. As parts get built, their section turns into
-how it works. Every claim marked _tested_ was tried, the rest comes from
+Status (2026-12-19): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+the Rust box needs them. Next a first Rust box, built as a module, from step
+4.1. "Planned" below means just that. As parts get built, their section turns
+into how it works. Every claim marked _tested_ was tried, the rest comes from
 documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
@@ -46,7 +47,9 @@ This repository is public: no work hosts, paths or other project details here.
 | Credentials | No ssh keys in the box. The open part is [how to push and sign](#credentials).                                        |
 | Agents' own | A simple agent config in the box: the container is the security, so no permission rules, no second sandbox.           |
 | Network     | None but a proxy with a list of hosts. The list is per project and kept outside the project's repository.             |
-| Nix         | A store of its own per box, filled from the host (proposed, [how](#whats-mounted)); never the host's store or daemon. |
+| Proxy       | Squid, with glue of our own; not one we write ([why](#network)).                                                      |
+| Nix         | An image per profile, built on the host, mounted at `/nix` ([how](#starting-a-box)); never the host's store.          |
+| Shape       | A module of its own in nixfiles, used only through flake outputs ([how](#the-module)); later a repository of its own. |
 | Host        | Its config changes only on a Home Manager switch, no longer live from the checkout; `bin/` still runs from there.     |
 | nvim        | Its plugins come through Nix, with the profile; lazy.nvim still loads them ([how](#nvims-plugins-through-nix)).       |
 | First boxes | nixfiles and work.                                                                                                    |
@@ -59,17 +62,19 @@ already.
 1. **Pushing and signing.** Proposed: a key in the host's tmux that opens a
    popup on the host, which also signs the commits where a project wants that,
    see [Credentials](#credentials). To decide with the first box that needs it:
-   pushing at step 4, signing at step 5.
+   pushing at step 7 (the Rust box pushes from a host shell until then),
+   signing at step 8.
 2. **The model's token.** Added by the proxy (proposed, if it works with both
    agents), or inside the box; see [The model's token](#the-models-token).
+   Squid can't add it without opening TLS, so that would be a second, small
+   proxy for the model's API only: nix-gizmos' `egress-proxy`, or nginx or
+   Caddy. Inside the box until then.
 3. **Private dependencies.** Whether a build in the box needs any. If so, the
    proxy adds a read-only credential, see [Credentials](#credentials).
 4. **Where project settings live.** Proposed in
    [Project settings](#project-settings); to check is how the private part for
    work gets on the host.
-5. **The proxy.** Which one; proposed is nix-gizmos' `egress-proxy`, adapted,
-   see [Network](#network).
-6. **WebSearch.** It runs on Anthropic's side, so the proxy doesn't see it.
+5. **WebSearch.** It runs on Anthropic's side, so the proxy doesn't see it.
    Decide whether to allow it. Copilot's own web tools are off when the proxy
    adds its token.
 
@@ -78,12 +83,12 @@ already.
 podman doesn't run inside Claude's sandbox, so these are scripts for me to run
 on the host. Each can change the design.
 
-1. The proxy's unix socket with `--network=none` on podman 4.9.3, and Claude
+1. The proxy's unix socket with `--network=none` on podman 5.7.0, and Claude
    Code and Copilot CLI going through it, with a placeholder for a token in the
    box and the real one added by the proxy.
-2. The read-only mounts over `.git/config`, `.git/hooks` and `.git/commondir`:
-   staging and committing from nvim in the box, and what the host's git does to
-   the mounts when it rewrites `.git/config`.
+2. Done (2026-12-18): the git mounts, with
+   `docs/devbox-experiments/try-git-mounts.sh`; what came of it is in
+   [git](#git-in-a-shared-checkout).
 3. `nix build` and `home-manager build` with a store of its own under our
    seccomp profile. The least certain one: nix's build sandbox wants user
    namespaces, which the profile denies.
@@ -94,11 +99,66 @@ on the host. Each can change the design.
    asks for (passphrase, touch).
 6. `get-clipboard off` in the host's tmux (set 2026-12-12; copying still
    works, _tested_): that a clipboard read from a pane gets no answer.
-7. Filling a box's `/nix` volume from the host: `nix copy --to
-   'local?root=<the volume's path>'` of the activation package's closure, then
-   its `activate` in the box. Whether rootless podman's uid mapping and the
-   copied files agree on the owner, so the box's user can read the store (and
-   write it, in the nixfiles box).
+7. Done (2026-12-19): filling a box's `/nix` volume from the host, with
+   `docs/devbox-experiments/try-nix-volume.sh`. How it goes now is in
+   [Starting a box](#starting-a-box). `nix copy` from the host into the
+   volume, the proposal before, is out. The box planted links in the volume,
+   and the host's next copy followed two of the three: `/nix/var/nix` (it wrote
+   a store database, locks and gcroots where the link pointed, on the host) and
+   `/nix/store` itself (a `.links` directory there). A link at the name of the
+   next store path held: nix removes what sits there before writing. So the
+   host pipes its store into the box, and the box's nix imports it.
+8. The box's `/nix` as an image instead of a volume, with
+   `docs/devbox-experiments/try-nix-image.sh`. dockerTools builds an image of
+   the closure with its store database
+   (`docs/devbox-experiments/nix-image.nix`). podman loads it, and mounts its
+   `/nix` at `/nix`, writable into the container's own layer
+   (`--mount type=image,…,subpath=/nix,rw=true`). It replaces the import
+   (decided 2026-12-19): about 30 lines of Nix and 10 of bash in place of about
+   40 of bash. No
+   process on the host touches files a box can change, and every box shares one
+   image, as each writes to a layer of its own. The price: what a box adds to
+   its `/nix` goes when its container stops, and every start needs `activate`
+   again. Old images aren't the launcher's to clean up: I prune podman as a
+   whole now and then, as for all the other images (decided 2026-12-19).
+
+   First run (2026-12-19, podman 5.7.0), _tested_:
+   - The mount works: with `subpath=/nix` and `rw=true` the box sees
+     `/nix/store` and `/nix/var`, and `podman run` takes 0.1 s with keep-id.
+   - Ownership doesn't: the image's files were uid 1000, and the box saw them
+     as 999, so nix couldn't take the store's lock, and nothing after that
+     worked. Rootless podman keeps an image's uid 1000 as subuid 100999, which
+     keep-id shows as 999. It remaps the container's own root for keep-id, but
+     not an image mounted this way. The fix, which the second run confirmed:
+     files owned by root in the image, dockerTools' default, which rootless
+     podman keeps as me, and keep-id shows as the box's uid. It leans on
+     podman leaving image mounts unmapped, so the launcher's self-check looks
+     at the store's owner.
+   - The image takes 3.6 GB of podman's storage, once for all boxes.
+   - Building the stream script takes 8 to 9 s, loading 27 s, and loading the
+     same image again 20 to 24 s: the stream re-reads every layer. So the
+     launcher evaluates the image's tag and loads only when `podman image
+     exists` says no.
+   - An update with one more path shares 98 of the 100 layers and adds
+     0.12 GB, but its load still takes 18 to 42 s (two runs). So the first
+     start after a change to the profile waits that long. nix2container's
+     `copyToPodman` skips the layers podman has (_to try_), at the cost of a
+     flake input.
+
+   Second run (2026-12-19), _tested_: 18 of 19 checks passed.
+   - The box owns its store and database (uid 1000), the closure's 454 paths
+     are registered, the box can add to the store, and `activate` takes 0.3 s,
+     without network, after which nvim runs.
+   - Boxes on one image are apart: a second box doesn't see a path the first
+     added, and runs `activate` on its own.
+   - What a box adds to `/nix` is gone after a stop and start, not only in a
+     new container: podman discards an image mount's writes when the
+     container stops, as its man page says of overlay mounts (`:O`). So the
+     launcher can run a new container every time (`podman run --rm`), and
+     runs `activate` at every start: the user environment it built is gone
+     too, and `~/.nix-profile` points nowhere until then.
+   - An updated image registers its one new path (455), and `activate` runs on
+     it.
 
 ## Plan
 
@@ -112,16 +172,56 @@ on the host. Each can change the design.
    [nvim's plugins](#nvims-plugins-through-nix). Done: switched 2026-12-13,
    nvim and agentic.nvim run on it. Left: removing lazy.nvim's old clones from
    `~/.local/share/nvim`.
-3. **The experiments** above.
-4. **The nixfiles box**: launcher (`bin/nix-devcontainer.sh` becomes `devbox`),
-   proxy, default image, Nix in the box, Claude.
-5. **The work box**: the project's own image, Copilot, the private list of
+3. **The experiments** above. The ones the Rust box needs are done: 2, 7 and
+   8 (2026-12-19). `/nix` comes as an image (8), with 7's import as the
+   fallback (decided 2026-12-19).
+4. **A first Rust box** (planned 2026-12-18), for an open-source project of
+   mine that starts within days. The core of the design and nothing more, see
+   [The first Rust box](#the-first-rust-box), built as a module from the start
+   (decided 2026-12-19, see [The module](#the-module)). Each sub-step is a
+   session of its own; start at the first that isn't done:
+   1. **The name.** `devjail` is proposed: a web search (2026-12-19) found no
+      project of that name, only a user called that in one project's setup
+      steps. Check GitHub, crates.io, npm and nixpkgs by hand, then decide.
+      The name goes to the module's folder, the launcher, the profile, the
+      flake outputs and `~/.config/<name>/`; this doc keeps "box" for the idea.
+      Below, `devjail` stands for whatever is picked.
+   2. **The module's skeleton and the image.** The `devjail/` folder and the
+      flake outputs of [The module](#the-module), with the image function from
+      `docs/devbox-experiments/nix-image.nix`, and the Home Manager module with
+      what every box needs: nix in the packages, a `.bash_profile` that reads
+      `.bashrc` (step 4 of [Starting a box](#starting-a-box)), and
+      `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)). Done
+      when `nix build .#devjail-nix-container` gives the stream script without
+      `--impure`, and `try-nix-image.sh` passes on it.
+   3. **The `devjail` profile** in nixfiles: the container profile, the
+      module's Home Manager module, and Claude with the box's own settings and
+      `CLAUDE.md` ("The profile" in [The first Rust box](#the-first-rust-box)).
+      Done when its image activates in a box and `claude-agent-acp` is on its
+      `PATH`.
+   4. **The launcher**, `devjail` in the module
+      ([The launcher](#the-launcher)). Done when it starts the Rust project's
+      box from a host tmux pane, a second pane joins the same box, and the
+      self-check passes.
+   5. **Cargo and rustup** in the home volume ("Cargo and rustup" in
+      [The first Rust box](#the-first-rust-box)), and rustaceanvim's jump from
+      6.8.0 to 9.2.2 checked against `lsp.lua`. Done when the project builds
+      and rust-analyzer answers in nvim in the box, after a restart too,
+      without fetching the toolchain again.
+   6. **A first real session** on the project with the agent; what it teaches
+      goes back into this doc.
+5. **Seccomp**, after the core of the Rust box: a profile of our own, see
+   [Starting a box](#starting-a-box).
+6. **The proxy**: Squid, its socket, shadow mode, the lists (see
+   [Network](#network)). Then the agents run without prompts.
+7. **The nixfiles box**: default image, Nix in the box.
+8. **The work box**: the project's own image, Copilot, the private list of
    hosts.
-6. **Move the agents off the host.** Claude's permission rules and sandbox there
+9. **Move the agents off the host.** Claude's permission rules and sandbox there
    go, and with them the sandbox read-denial item in `TODO.md`. Until then its
    rules keep it off work code.
-7. **More kinds**, Rust first: a new entry in the settings, plus a devShell in a
-   box with Nix (proposed) or an image of its own.
+10. **More kinds**: a new entry in the settings, plus a devShell in a box with
+    Nix (proposed) or an image of its own.
 
 Size, roughly: 300–500 lines of bash and 150 of Nix.
 
@@ -214,7 +314,14 @@ With one, the launcher takes the image the project defines and nothing else:
 Our own arguments:
 
 - Every capability dropped, `no-new-privileges`, a seccomp profile of our own
-  that denies user namespaces (podman's default allows them).
+  that denies user namespaces (podman's default allows them). Seccomp filters
+  the system calls a process may make, set at the start and binding on all in
+  the box. Most container escapes are kernel bugs reached through calls a
+  program rarely needs; a user namespace makes a process root in a world of its
+  own, which opens kernel code that is otherwise root's only. The price:
+  nothing that needs one works in the box (bwrap, nix's build sandbox,
+  Chromium's sandbox); cargo and rustc don't. The self-check: `unshare --user
+  true` fails.
 - `--network=none`, plus the proxy's socket.
 - No Docker or podman socket, no host paths but the project, no X11 or Wayland
   socket: with either, the agent could read the host's clipboard.
@@ -230,18 +337,74 @@ copied in tmux, or through it in another box. So `get-clipboard` is `off` in
 `tmux.conf` (2026-12-12), and the self-check asks for the clipboard to see that
 nothing answers. Pasting stays Ctrl+Shift+V, where I decide what goes in.
 
-The profile reaches the box through a `/nix` volume of its own (proposed
-2026-12-08), filled from the host, never from the internet:
+The profile reaches the box as an image of its own, mounted at `/nix` (decided
+2026-12-19, _tested_ with "To try" 8), built on the host, never fetched from the
+internet in the box:
 
-1. The launcher builds the profile's activation package on the host
-   (`homeConfigurations.<profile>.activationPackage`), from the checkout like a
-   host switch. That builds in nix's sandbox and activates nothing on the host;
-   what the box runs is the box's business.
-2. When its store path differs from the one the box last activated (check where
-   Home Manager keeps that link), it copies the closure into the box's volume
-   (`nix copy`); only the paths the volume lacks travel.
-3. In the box, that package's `activate` runs, and nothing else: no installer,
-   no evaluation, no build, no network.
+1. The launcher evaluates the profile's image on the host: dockerTools' image
+   of the activation package and the nix from the same nixpkgs, with their
+   store database (`docs/devbox-experiments/nix-image.nix` for now). It
+   evaluates from the checkout, like a host switch. The image's tag is the
+   hash of its config and evaluates without a build, so the launcher builds
+   and loads the image only when `podman image exists` says no. The build
+   runs in nix's sandbox and activates nothing on the host; what the box runs
+   is the box's business.
+2. The box mounts the image's `/nix` at `/nix`, writable into the container's
+   own layer:
+   `--mount type=image,source=<image>,destination=/nix,subpath=/nix,rw=true`.
+   - podman keeps the image and the container's writes, as for any
+     container's root, so no process on the host touches a file the box can
+     change.
+   - Every box shares the image (3.6 GB once): each writes into a layer of its
+     own, and a box doesn't see what another added (_tested_).
+   - The image's files are root's. Rootless podman keeps those as me, and
+     keep-id (with `--user` set to my uid) shows them as the box's uid, so the
+     box owns its store and can add to it, as the nixfiles box must
+     (_tested_). podman doesn't remap an image mounted this way for keep-id,
+     as it remaps the container's own root; that's what this leans on, so the
+     self-check looks at the store's owner.
+   - What a box adds to `/nix` goes when it stops (_tested_), so the launcher
+     runs a new container every time (`podman run --rm`).
+   - The cost: nothing extra once the image is loaded. The first start after
+     a change to the profile builds it (8 s) and loads it (18 to 42 s: the
+     stream re-reads every layer, though podman stores only the changed ones).
+3. In the box, that package's `activate` runs at every start, and nothing
+   else: no installer, no network.
+   - It calls `nix-env` and `nix-build` from `PATH`, and the profile brings no
+     nix, so the image takes nix from the same nixpkgs along and the launcher
+     puts it on `PATH`.
+   - `NIX_REMOTE=local`: by nix's docs, a nix that finds no `/nix/var/nix` and
+     no daemon makes a store of its own in `~/.local/share/nix/root` instead.
+     The image has one, but the setting keeps it that way.
+   - The profile checks `USER` and `HOME`: with the home volume at
+     `/home/ubuntu` and both set to match, it ran in an MCR image whose uid
+     1000 is `vscode` (_tested_).
+   - It takes 0.3 s, and nvim runs from the profile after it (_tested_). It
+     builds the user environment (`nix-env -i`) every time, as the last one
+     went with the container's writes. podman's own seccomp profile allows
+     user namespaces, even with every capability dropped (_tested_), so nix's
+     build sandbox was there; under ours it won't be ("To try" 3).
+   - nix in the box warns on every command that there's no internet access.
+     Harmless.
+4. A shell in the box doesn't find the profile's programs yet (_tested_): the
+   fresh home volume has no `.profile` or `.bash_profile`, which an image's
+   home skeleton brings, so a login shell doesn't read `.bashrc`. And
+   `.bashrc` gets `~/.nix-profile/bin` from nix's `nix.sh`, which today only
+   the host's `/nix` has. Proposed: nix in the box's profile (it's the nix the
+   image takes along anyway), which puts `nix.sh` in
+   `~/.nix-profile/etc/profile.d`, and a `.bash_profile` from the profile
+   that reads `.bashrc`.
+
+The fallback, also tested ("To try" 7): a `/nix` volume per project, filled by
+the box's own nix from what the host pipes in. Nix's own closure goes in with
+tar and `--load-db`, then the rest with `nix-store --export` and `--import`. The
+host checks the box's list of missing paths against its own, as the box could
+add a path outside the closure, or an option (`--option plugin-files` with a
+library from the checkout would load it into the host's nix). It costs 3.5 GB
+per project and 10 s on a first fill, keeps the box's writes, and is about 40
+lines of bash (`docs/devbox-experiments/try-nix-volume.sh`, variant box-import).
+Not `nix copy` into the volume: the host's nix followed the links the box
+planted there.
 
 Why not let `install.sh` set up Nix in each box instead (considered 2026-12-08):
 every box would need the installer's host, the nix cache and GitHub on its list;
@@ -249,9 +412,10 @@ our own derivations (the Home Manager generation, the plugin directory) would
 build in the box, which runs into nix's build sandbox under our seccomp profile
 ("To try" 3); a box can't be root, so it needs a single-user install, a second
 path beside the host's; and every project would download and build the whole
-profile, after every `nix-update.sh` too. The volume can't be shared between
-projects: its store is writable in the box, so one project's agent could plant
-paths for another's.
+profile, after every `nix-update.sh` too. Nor a volume shared between projects:
+its store is writable in the box, so one project's agent could plant paths for
+another's. The image's layers can be shared, as each box writes into a layer of
+its own.
 
 Now `install.sh` does a full switch on every start.
 
@@ -263,8 +427,10 @@ with the same arguments (nixpkgs' `crun` has libkrun built in).
 | In the box                                    | Mode                 | Notes                                                                                                                |
 | --------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | The project's checkout                        | read-write           |                                                                                                                      |
-| `.git/config`, `.git/hooks`, `.git/commondir` | read-only            | See [git](#git-in-a-shared-checkout).                                                                                |
-| `/nix`                                        | a volume per project | Filled from the host, see [Starting a box](#starting-a-box). Not the host's store, daemon socket or `/etc/nix`.      |
+| `.git`                                        | read-write           | A mount of its own, so the box can't rename it away; see [git](#git-in-a-shared-checkout).                           |
+| `.git/hooks`, `.git/commondir`                | read-only            | See [git](#git-in-a-shared-checkout).                                                                                |
+| `.git/config`                                 | not mounted          | `chattr +i` on the host instead; see [git](#git-in-a-shared-checkout).                                               |
+| `/nix`                                        | an image, shared     | The profile's image, writable into the box's own layer ([how](#starting-a-box)). Not the host's store or `/etc/nix`. |
 | nixfiles                                      | read-write           | In the nixfiles box only, where it's the project. Other boxes get their profile from the host, so no checkout of it. |
 | The proxy's socket                            | the only way out     |                                                                                                                      |
 | Agent state (`~/.claude`, `~/.copilot`)       | a volume per project | Not shared: else one project's agent could plant something for another's.                                            |
@@ -332,13 +498,30 @@ sandbox and OpenShell, the address check from Claude Code's, shadow mode and the
 model's API as a service from nix-gizmos' agent-vm, the token outside for
 Copilot from GitHub's agent firewall.
 
-Which proxy: proposed is nix-gizmos' `egress-proxy` (microvm-policy, MIT), about
+Which proxy (decided 2026-12-18): Squid, which GitHub's agent firewall uses, and
+which nixpkgs has. Not one we write. By its documentation (_to try_ with step
+6):
+
+- **The list** without opening TLS: an `https` connection starts with a
+  `CONNECT` that names the host, and Squid allows or refuses by that name
+  (`dstdomain`).
+- **The address check:** Squid looks the name up itself and connects to the
+  address it found, so a rule that denies private ranges (`dst`) holds.
+- **Shadow mode:** allow everything; its access log has every host asked for.
+- **What stays ours** is glue: its config per project, generated from the
+  project's settings, and the socket. Squid listens on TCP, so a `socat` beside
+  it serves the unix socket, and one in the box turns `127.0.0.1:3128` back into
+  it.
+- **Not the model's token:** Squid can't add it without opening TLS (see Open
+  2).
+
+nix-gizmos' `egress-proxy` (microvm-policy, MIT) was the proposal before: about
 800 lines of Go without dependencies plus its budget code, packaged as a flake.
 It has the list, shadow mode, the log and the model's API as described, and
 doesn't open TLS. Missing, by its source: the address check, and listening on a
 unix socket. It's seven weeks old, by one author, hardly used, so: pinned, read
-in full, and patched or forked. The fallback is Squid, which GitHub uses; Claude
-Code's own `srt` only runs its proxy by itself when that opens TLS.
+in full, and patched or forked. It stays a candidate for the model's API alone.
+Claude Code's own `srt` only runs its proxy by itself when that opens TLS.
 
 A start for the lists: the nix cache, GitHub where Nix needs it (flake inputs),
 language and library docs, package registries. For work only its own endpoints,
@@ -419,8 +602,47 @@ What the agent could use, all _tested_ against the host's git:
   too, also with `core.fsmonitor` overridden in the environment.
 - A `commondir` file that points git at another directory's config.
 
-So `.git/config`, `.git/hooks` and a `commondir` holding `.` are mounted
-read-only. git works with such a `commondir` (_tested_); the mounts are to try.
+So the box gets this (decided 2026-12-18, _tested_ with "To try" 2), and in it
+git status, commits and staging a hunk as gitsigns does all work:
+
+- **`.git` as a mount of its own**, writable. Without it, the box renamed all of
+  `.git` away, ran `git init`, and the host's next `git status` ran the fresh
+  config the box wrote; with it, the rename fails, busy.
+- **`.git/hooks` and a `commondir` holding `.`, read-only.** Writes fail with
+  "Read-only file system", renaming or removing them with "Device or resource
+  busy".
+- **`.git/config` with `chattr +i` on the host**, and no mount. A mount on it
+  doesn't hold: git on the host replaces the file at every config write (a lock
+  file renamed over it), and the kernel then detaches mounts on the old file in
+  other mount namespaces. The box then saw the new file, writable: it set
+  `core.fsmonitor` there, and the host's next `git status` ran it. The flag
+  holds for every writer: the box's writes fail with "Operation not permitted",
+  and so does the host's own `git config`, loudly and without a lock file left
+  behind. It works on tmpfs too.
+  - `sudo chattr +i .git/config` once per project. The launcher checks the flag
+    at each start (`lsattr`, no sudo) and stops with that command when it's
+    missing.
+  - A deliberate change: `sudo chattr -i`, the change, `sudo chattr +i`. The
+    change replaces the file, so the flag goes on after it; the box sees the
+    change at once and is refused again after.
+  - Host commands that write the config fail now: `git remote add`,
+    `git push -u`, lazygit setting an upstream. Removing the checkout takes
+    `chattr -i` first.
+- **No upstreams** (to see how it feels), as they're the config writes of daily
+  work: the first push of a new branch, a branch checked out from the remote.
+  The popup, or a host shell until then, pushes with `-c push.default=current`,
+  which creates the branch on the remote at its first push and writes no
+  config. Signing (`commit-tree -S`, `update-ref`; the key from the host's
+  global config) touches only objects and refs too. The box's git config (from
+  the profile) has `branch.autoSetupMerge = false`, so a branch started from a
+  remote one doesn't try to record an upstream either. The price: no
+  ahead/behind in the prompt and lazygit, and `git pull` naming the branch.
+
+Not taken for the config: a check at the launcher's exit (the box stays up all
+day while I use git in a host pane, whose prompt runs `git status` long before),
+a `git` wrapper on the host that compares the config before each run (more code
+on every git call, and a bug in it breaks git on the host), and the popup
+mounting the file again after its own writes (covers only those).
 
 What that leaves, and what to do about it:
 
@@ -445,13 +667,14 @@ What that leaves, and what to do about it:
   fetches its hook repositories on first use, so their hosts go on the
   project's list; private ones need a credential from the proxy (see
   [Credentials](#credentials)).
-- git on the host rewriting `.git/config` replaces the file and so drops the
-  mount: to try.
-- Nothing in the box can change `.git/config`: adding a remote or setting an
-  upstream happens on the host.
+- Nothing in the box can change `.git/config`: a remote or an upstream is set
+  on the host, with the flag off.
 - A mount needs a file to land on, so the launcher writes `commondir` into the
-  project's `.git`, where the host's tools see it too: to try with lazygit and
-  gitsigns. Not for a worktree, which has a `commondir` of its own.
+  project's `.git`, where the host's tools see it too. They don't mind: git
+  gives the common dir as an absolute path instead of `.git`, lists no extra
+  worktree, and lazygit, gitsigns and the prompt show the state as without it
+  (_tested_ 2026-12-18). Not for a worktree, which has a `commondir` of its
+  own.
 - On the host only git in a mounted project: no builds, nvim, direnv or agent
   (an agent's project settings can hold hooks, written from the box).
 - The host's clipboard: programs in the box can set it through the terminal (OSC
@@ -584,18 +807,163 @@ agent plugins; one nvim config for both, with a flag from the profile, as
 agentic.nvim itself, why it was chosen and what it does with permissions: "How I
 take in changes" in `TODO.md`.
 
+### The module
+
+Decided 2026-12-19: the box is built as a module of its own from the start, so
+it can be published once it has matured. Until then it lives in nixfiles, in a
+folder of its own, and nixfiles uses it only the way a stranger would.
+
+- **Where:** `devjail/` at the root of nixfiles (the name is step 4.1 of the
+  [plan](#plan)): the launcher, the image function, the Home Manager module
+  and, later, a README. Later still a repository of its own, taken back in as
+  a flake input, as the nvim plugins are.
+- **Flake outputs** (proposed; settled in step 4.2):
+  - `homeModules.devjail`: what every box's profile needs, nothing of ours.
+  - `lib.devjail.mkNixImage`: the image of a Home Manager configuration's
+    activation package and nix, grown from `nix-image.nix`. It takes `pkgs`
+    and the configuration, so it needs no system of its own. It can label the
+    image with the profile's user and home (`config.Labels`), for the launcher
+    to read instead of being told.
+  - `packages.x86_64-linux.devjail`: the launcher, as `writeShellApplication`
+    (which runs shellcheck at the build), with its tools on its `PATH` (jq,
+    git, `lsattr`); podman stays the host's own.
+  - nixfiles' own outputs use those:
+    `packages.x86_64-linux.devjail-nix-<profile>` for each profile a box runs.
+- **Rules for the code in it:** nothing from the rest of nixfiles: no
+  `lib/common.sh`, no `link`, no profile names, user names or paths of ours.
+  What differs per user comes in as arguments, options or the settings in
+  `~/.config/devjail/` (see [Project settings](#project-settings)). The
+  security-critical code stays in that one folder, small enough to review.
+- **Not generalised early:** it does what our Rust, nixfiles and work boxes
+  need. Docker, macOS, other shells or agents wait until someone asks.
+- **The experiments** in `docs/devbox-experiments/` stay as they are. Their
+  checks that guard something at every start (the store's owner, the git
+  mounts) move into the launcher's self-check.
+
+### The launcher
+
+What `devjail` does, in order (proposed; step 4.4):
+
+1. **Find the project:** the real path of the current directory's checkout,
+   and its settings in `~/.config/devjail/` if any. The Rust box needs none
+   yet: it's personal, and has no list of hosts before the proxy.
+2. **Read `.devcontainer/devcontainer.json`:** `image`, `containerEnv` and
+   `postCreateCommand`, nothing else. The format allows comments (JSONC),
+   which jq refuses: strip them first, or refuse a file that has them.
+3. **Check git** (see [git](#git-in-a-shared-checkout)): `.git` is a folder,
+   not a worktree's file; write `.git/commondir` holding `.` when it's
+   missing; check the immutable flag on `.git/config` with `lsattr`, and stop
+   with the `sudo chattr +i` command when it's missing; refuse a
+   `core.hooksPath` that points into the project; warn about `.git` folders
+   further down.
+4. **The image:** evaluate the tag of the profile's `/nix` image; when
+   `podman image exists` says no, build its stream script and load it.
+5. **Join or start:** when the project's box runs already (a name fixed by the
+   project's path), `podman exec` a shell in it, so a second tmux pane joins
+   the same box. Otherwise `podman run --rm` with the arguments of
+   [The first Rust box](#the-first-rust-box) and
+   [Starting a box](#starting-a-box): the mounts, `--userns keep-id`,
+   `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `CARGO_HOME`,
+   `RUSTUP_HOME`, and the project's `containerEnv`.
+6. **In a new box:** `activate`, then `postCreateCommand` (at every start, as
+   every start is a new container; fine when it's quick and can repeat), then
+   the self-check, then a login shell.
+7. **The self-check:** the box's user owns `/nix/store`; `.git/config`,
+   `.git/hooks` and `commondir` refuse writes; no Docker or podman socket, and
+   no host paths but the project. Until our seccomp profile (step 5) denies
+   them, it reports whether user namespaces work, without stopping.
+
+### The first Rust box
+
+Planned 2026-12-18: the core of the design, soon enough for an open-source Rust
+project of mine, on my own GitHub. Its code is public, so the code leaking out
+is no risk; what the box still guards is the host, the LAN and the model's
+token. That makes it safe to start without the proxy, with the agent still
+asking (below).
+
+- **The project's `devcontainer.json`:** an `image:` only, a pinned
+  `mcr.microsoft.com/devcontainers/rust`, with no features, Dockerfile or
+  `initializeCommand`. The same file serves contributors in VSCode. The
+  toolchain comes from the project's `rust-toolchain.toml`, with
+  `rust-analyzer` among its components: the container profile has
+  `languages.rust.provideTools = false`, so the image brings it.
+- **The launcher:** the module's `devjail` (see [The launcher](#the-launcher)),
+  beside `bin/nix-devcontainer.sh`, which the work container keeps for now. It
+  reads `image`, `containerEnv` and `postCreateCommand` with jq and runs plain
+  `podman run`, with our own arguments only. So nothing from `.devcontainer/`
+  runs on the host, and the image's `devcontainer.metadata` label adds no
+  mounts: the agent editing that file changes only what runs in the box, so a
+  confirmed copy can wait.
+- **Its arguments:** every capability dropped, `no-new-privileges`,
+  `--userns=keep-id`; the checkout read-write, `.git` as a mount of its own,
+  `.git/hooks` and `commondir` read-only, and `chattr +i` on `.git/config`
+  (see [git](#git-in-a-shared-checkout)); a home volume per project, for agent
+  state, bash history and cargo's cache. No nixfiles, no `/etc/nix`, no daemon
+  socket. podman's own seccomp profile until step 5.
+- **Cargo and rustup:** the MCR Rust image keeps `CARGO_HOME` and
+  `RUSTUP_HOME` in `/usr/local` (by its Dockerfile as I recall it; check with
+  `podman image inspect`), writable through a group the box's user may not get
+  with `--user`. Whatever lands there goes at every stop, as every start is a
+  new container: the toolchain rustup fetches for `rust-toolchain.toml`, and
+  the crates cargo downloads. So the launcher points both at folders in the
+  home volume (`~/.cargo` and `~/.rustup`, proposed) and keeps
+  `/usr/local/cargo/bin` on `PATH` for `rustup` and `cargo` themselves. The
+  first start then installs the pinned toolchain into the volume, once.
+- **The user:** the profile is built for `ubuntu` in `/home/ubuntu`, and the
+  MCR images have `vscode` at uid 1000. The home volume mounted at
+  `/home/ubuntu`, with `USER` and `HOME` set to match, covers it: `activate`
+  runs, and so does nvim from the profile (_tested_ 2026-12-19). `--userns
+  keep-id` alone doesn't make the box run as me: with the MCR Rust image the
+  box ran as its root (uid 0, `HOME` `/root`), which keep-id maps to another
+  uid on the host, so the checkout wasn't its and git refused it as dubious
+  (_tested_ 2026-12-18, podman 4.9.3). So the launcher passes `--user` with
+  my uid and gid as well: the box then runs as `vscode`, `HOME`
+  `/home/vscode`, and owns the checkout (_tested_). An Ubuntu-based image,
+  where uid 1000 is `ubuntu`, would fit the profile as it is.
+- **Network:** open, the rootless default, which keeps the host's loopback
+  closed (_to check_ which of slirp4netns and pasta podman 5.7.0 picks; pasta,
+  by podman 5's release notes). The LAN is reachable until the proxy.
+- **The profile:** a `devjail` profile in nixfiles: the container profile, the
+  module's Home Manager module, and Claude (`claude.nix`) with settings of its
+  own: auto mode, no sandbox block, no `disableBypassPermissionsMode`; and a
+  `CLAUDE.md` without the host's rules on `/tmp/claude-1000` and
+  `claude-take`. Not in the container profile, which is work's. agentic.nvim
+  loads once `claude-agent-acp` is on `PATH`. Claude's box settings stay in
+  nixfiles for now, and move into the module when a second box needs them.
+- **`/nix`:** the profile's image, mounted at `/nix`, then `activate` at
+  every start (see [Starting a box](#starting-a-box); _tested_ with "To try"
+  8). The profile also gets nix and a `.bash_profile`, so the box's shells find
+  its programs (proposed there, step 4).
+- **Prompts:** auto mode, not bypass, as nothing limits the network yet (see
+  [Agent config](#agent-config)). The model's token is inside: `/login` once in
+  the box, kept in its home volume.
+- **git:** pushing from a host shell, with
+  `git -c core.hooksPath=/dev/null -c push.default=current push origin`, and no
+  upstreams (see [git](#git-in-a-shared-checkout)); the profile sets
+  `branch.autoSetupMerge = false` in the box. No signing. On the host only git
+  in that checkout.
+- **Before the Rust work:** rustaceanvim's jump from 6.8.0 to 9.2.2 (see
+  [nvim's plugins](#nvims-plugins-through-nix)), checked against `lsp.lua`.
+
 ### The nixfiles box
 
 The box with Nix in it:
 
-- Its `/nix` volume is filled like every box's (see
+- Its `/nix` is the profile's image, like every box's (see
   [Starting a box](#starting-a-box)), and here `nix` itself uses it as a
-  single-user store, writable by the box's user. Not the host's daemon socket.
+  single-user store, writable by the box's user until the box stops. Not the
+  host's daemon socket.
 - nixd, nixfmt, and through the proxy the nix cache and GitHub (flake inputs).
 - `nix flake check`, and `nix-switch.sh` for the box's own profile: config is
   never linked live, in a box as on the host, so trying a change to nvim, bash
   or tmux takes a switch in the box (decided 2026-12-08; revisit if that gets
   in the way). The host takes it only on my switch there.
+- With `/nix` from an image ("To try" 8), what the box adds to its store goes
+  when the box stops (_tested_). That's fine (decided 2026-12-19): the agent
+  makes the change in the box, where a switch holds until the box stops; or I
+  restart the box, which builds a new image from the checkout. When I'm happy
+  with it, I review the diff on the host (the checkout is shared, so there's
+  nothing to pull) and run `nix-switch.sh`.
 - That's where I edit nixfiles. Not in the host's nvim: its nixd evaluates the
   flake, so it would run on what the agent wrote.
 
@@ -809,8 +1177,9 @@ to borrow from:
   Against: no Copilot, no Nix, refuses plain VSCode configs. One author, two
   months old.
 - **OpenShell (CNCF, was NVIDIA)**: the strongest network and credential layer.
-  Against: starts from an image, needs podman 5 (the host has 4.9.3), bind
-  mounts off by default. nixpkgs has 0.0.x, where 0.1 broke the interface.
+  Against: starts from an image, needs podman 5 (the host has 5.7.0,
+  2026-12-19), bind mounts off by default. nixpkgs has 0.0.x, where 0.1 broke
+  the interface.
 - **agent-vm (nix-gizmos)**: NixOS microVMs from our own flake, list of hosts
   (off by default). Docker and podman inside, so dev-containers too. Against:
   mostly one author. A Claude login leaves its token in the guest, builds on a
@@ -843,5 +1212,6 @@ its own container.
   in an image then lacks them. Worth reading for how aibox and jail.nix handle
   agent state and mounts.
 - **Nix builds the image** (`dockerTools.buildLayeredImage`, nix2container) with
-  the profile inside: an option for the default image. Work brings its own
-  image, so there the profile still comes in through the box's `/nix` volume.
+  the profile inside: what we do now, but as an image mounted at `/nix` beside
+  the project's own, not as the box's root, so work's image stays as it is (see
+  [Starting a box](#starting-a-box)).

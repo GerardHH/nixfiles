@@ -63,7 +63,7 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-13 · Devbox
+### 2026-12-19 · Devbox
 
 A container per project for the agent and me: goals, decisions, open questions
 and plan in `docs/devbox.md`. Read it before working on this, and keep it
@@ -75,7 +75,19 @@ empty `site/pack/core` there that `:checkhealth lazy` warns about. Its open
 items are in the doc's "nvim's plugins through Nix": nvim itself from unstable,
 dropping log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
 nvim-web-devicons, rustaceanvim's three major versions, `<Tab>` in blink v1.
-Next: step 3, the experiments, scripts for me to run on the host.
+Next (decided 2026-12-18): a first Rust box, step 4 of the plan, for an
+open-source Rust project starting within days. Its experiments are done: the git
+mounts ("To try" 2) and `/nix` as an image podman mounts ("To try" 8, decided
+2026-12-19, with the import of "To try" 7 as the fallback). It's built as a
+module of its own from the start, to publish once it matures (decided
+2026-12-19): the doc's "The module" and "The launcher". Step 4 is split into
+sub-steps of a session each, with what "done" means for each; start a session at
+the first one not done. Next: 4.1, the name (`devjail` proposed; no project of
+that name found in a web search on 2026-12-19, to check by hand), then 4.2, the
+module's skeleton and the `/nix` image as a flake output.
+
+Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
+write (step 6).
 
 ## Next
 
