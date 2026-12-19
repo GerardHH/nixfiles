@@ -188,12 +188,14 @@ on the host. Each can change the design.
    2. **The module's skeleton and the image.** The `devjail/` folder and the
       flake outputs of [The module](#the-module), with the image function from
       `docs/devjail-experiments/nix-image.nix`, and the Home Manager module with
-      what every box needs: nix in the packages, a `.bash_profile` that reads
-      `.bashrc` (step 4 of [Starting a box](#starting-a-box)), and
-      `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)). Done
-      when `nix build .#devjail-nix-container` gives the stream script without
-      `--impure`, and `try-nix-image.sh` passes on it.
-   3. **The `devjail` profile** in nixfiles: the container profile, the
+      what every box needs: nix in the packages and a `.bash_profile` that
+      reads `.bashrc` (step 4 of [Starting a box](#starting-a-box)). Done when
+      `nix build .#nix-image-container` gives the stream script without
+      `--impure`, and a box on its image activates and runs nvim, as the
+      first box of `try-nix-image.sh` does. The experiments stay as they are
+      (decided 2026-12-19; maybe revisited), so the script keeps building
+      from its own `nix-image.nix`.
+   3. **The `devjail-rust` profile** in nixfiles: the container profile, the
       module's Home Manager module, and Claude with the box's own settings and
       `CLAUDE.md` ("The profile" in [The first Rust box](#the-first-rust-box)).
       Done when its image activates in a box and `claude-agent-acp` is on its
@@ -578,7 +580,8 @@ fixed per box, not per prompt, so picking wrong can't happen.
 - A variant is a profile, in place of the one `container` profile now: a shared
   devjail module (nvim, agentic.nvim, shell, agents) plus a small module with
   what differs: tools, agent and token, base hosts, model pin. Adding one should
-  be a new module and an entry in a list, not edits across scripts.
+  be a new module and an entry in a list, not edits across scripts. Each is
+  named `devjail-<what it's for>`: `devjail-rust` first (decided 2026-12-19).
 - A box refuses another variant's projects before it mounts anything.
 - A box gets only its own variant's token, never two.
 - Models: the work org's Copilot policy decides what the work account gets.
@@ -630,12 +633,15 @@ git status, commits and staging a hunk as gitsigns does all work:
 - **No upstreams** (to see how it feels), as they're the config writes of daily
   work: the first push of a new branch, a branch checked out from the remote.
   The popup, or a host shell until then, pushes with `-c push.default=current`,
-  which creates the branch on the remote at its first push and writes no
-  config. Signing (`commit-tree -S`, `update-ref`; the key from the host's
-  global config) touches only objects and refs too. The box's git config (from
-  the profile) has `branch.autoSetupMerge = false`, so a branch started from a
-  remote one doesn't try to record an upstream either. The price: no
-  ahead/behind in the prompt and lazygit, and `git pull` naming the branch.
+  which creates the branch on the remote at its first push and writes no config.
+  Signing (`commit-tree -S`, `update-ref`; the key from the host's global
+  config) touches only objects and refs too. The launcher sets
+  `branch.autoSetupMerge = false` in the box through `GIT_CONFIG_COUNT`, so a
+  branch started from a remote one doesn't try to record an upstream either. Not
+  the profile (decided 2026-12-19): the module would have to write
+  `~/.config/git/config`, which clashes with a user's own `programs.git`. The
+  price: no ahead/behind in the prompt and lazygit, and `git pull` naming the
+  branch.
 
 Not taken for the config: a check at the launcher's exit (the box stays up all
 day while I use git in a host pane, whose prompt runs `git status` long before),
@@ -827,7 +833,8 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     (which runs shellcheck at the build), with its tools on its `PATH` (jq,
     git, `lsattr`); podman stays the host's own.
   - nixfiles' own outputs use those:
-    `packages.x86_64-linux.devjail-nix-<profile>` for each profile a box runs.
+    `packages.x86_64-linux.nix-image-<profile>` for each profile a box runs:
+    `nix-image-container` in step 4.2, `nix-image-devjail-rust` in 4.3.
 - **Rules for the code in it:** nothing from the rest of nixfiles: no
   `lib/common.sh`, no `link`, no profile names, user names or paths of ours.
   What differs per user comes in as arguments, options or the settings in
@@ -863,7 +870,8 @@ What `devjail` does, in order (proposed; step 4.4):
    [The first Rust box](#the-first-rust-box) and
    [Starting a box](#starting-a-box): the mounts, `--userns keep-id`,
    `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `CARGO_HOME`,
-   `RUSTUP_HOME`, and the project's `containerEnv`.
+   `RUSTUP_HOME`, `GIT_CONFIG_COUNT` with `branch.autoSetupMerge = false`
+   ([git](#git-in-a-shared-checkout)), and the project's `containerEnv`.
 6. **In a new box:** `activate`, then `postCreateCommand` (at every start, as
    every start is a new container; fine when it's quick and can repeat), then
    the self-check, then a login shell.
@@ -922,7 +930,8 @@ asking (below).
 - **Network:** open, the rootless default, which keeps the host's loopback
   closed (_to check_ which of slirp4netns and pasta podman 5.7.0 picks; pasta,
   by podman 5's release notes). The LAN is reachable until the proxy.
-- **The profile:** a `devjail` profile in nixfiles: the container profile, the
+- **The profile:** `devjail-rust` in nixfiles (`home/profiles/devjail-rust`,
+  decided 2026-12-19): the container profile, the
   module's Home Manager module, and Claude (`claude.nix`) with settings of its
   own: auto mode, no sandbox block, no `disableBypassPermissionsMode`; and a
   `CLAUDE.md` without the host's rules on `/tmp/claude-1000` and
@@ -938,7 +947,7 @@ asking (below).
   the box, kept in its home volume.
 - **git:** pushing from a host shell, with
   `git -c core.hooksPath=/dev/null -c push.default=current push origin`, and no
-  upstreams (see [git](#git-in-a-shared-checkout)); the profile sets
+  upstreams (see [git](#git-in-a-shared-checkout)); the launcher sets
   `branch.autoSetupMerge = false` in the box. No signing. On the host only git
   in that checkout.
 - **Before the Rust work:** rustaceanvim's jump from 6.8.0 to 9.2.2 (see
