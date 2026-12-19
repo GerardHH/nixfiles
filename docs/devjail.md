@@ -825,8 +825,13 @@ folder of its own, and nixfiles uses it only the way a stranger would.
 - **Flake outputs** (proposed; settled in step 4.2):
   - `homeModules.devjail`: what every box's profile needs, nothing of ours.
   - `lib.devjail.mkNixImage`: the image of a Home Manager configuration's
-    activation package and nix, grown from `nix-image.nix`. It takes `pkgs`
-    and the configuration, so it needs no system of its own. It can label the
+    activation package and nix, grown from `nix-image.nix`. It takes the
+    configuration only, `mkNixImage { homeConfiguration }`, and the nix and
+    dockerTools from its `pkgs` (decided 2026-12-19): so the nix that runs
+    `activate` in the box, and the store database the image holds, always
+    come from the profile's own nixpkgs, and it needs no system of its own.
+    A `pkgs` argument would let a caller pass another nixpkgs, and with it
+    another nix than the profile carries. It can label the
     image with the profile's user and home (`config.Labels`), for the launcher
     to read instead of being told.
   - `packages.x86_64-linux.devjail`: the launcher, as `writeShellApplication`
