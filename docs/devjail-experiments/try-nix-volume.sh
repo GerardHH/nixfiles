@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Experiment "To try" 7 from docs/devbox.md: filling a box's /nix volume from
+# Experiment "To try" 7 from docs/devjail.md: filling a box's /nix volume from
 # the host, then running the profile's activate in the box.
 #
 # Builds the container profile's activation package on the host, from this
@@ -11,7 +11,7 @@
 #   directory. The host's nix then writes into a tree the box can change, so
 #   this variant also plants links there from the box and checks whether the
 #   next copy follows them out of the volume. It does, for two of the three
-#   (run 2026-12-19; "To try" 7 in docs/devbox.md has the results).
+#   (run 2026-12-19; "To try" 7 in docs/devjail.md has the results).
 # - box-import: the host only reads its own store and pipes it into the box,
 #   whose nix writes the volume: nix's own closure unpacked with tar and
 #   registered with --load-db (as the nix installer does), then the rest with
@@ -39,11 +39,11 @@
 #   next garbage collection removes.
 #
 # Environment:
-#   DEVBOX_TRY_IMAGE        - image to run the box from. Defaults to the Rust
-#                             dev-container image the first box will use.
-#   DEVBOX_TRY_KEEP_VOLUMES - set to 1 to keep the volumes for a look; by
-#                             default they're removed at the exit, as each
-#                             holds the profile's whole closure.
+#   DEVJAIL_TRY_IMAGE        - image to run the box from. Defaults to the Rust
+#                              dev-container image the first box will use.
+#   DEVJAIL_TRY_KEEP_VOLUMES - set to 1 to keep the volumes for a look; by
+#                              default they're removed at the exit, as each
+#                              holds the profile's whole closure.
 #
 # Outputs:
 #   One line per check (PASS, FAIL or INFO) and a summary. Leaves its logs and
@@ -60,7 +60,7 @@ set -o errexit -o nounset -o pipefail
 
 # The MCR Rust image, as the first box will run it (pulled by try-git-mounts.sh
 # already). Any image with bash, tar and coreutils will do.
-image="${DEVBOX_TRY_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
+image="${DEVJAIL_TRY_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
 
 # The checkout this script sits in, two folders up.
 nixfiles_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -106,7 +106,7 @@ clean_up() {
         podman rm --force --time 0 "${started_containers[@]}" >/dev/null 2>&1 || true
     fi
     if ((${#created_volumes[@]} > 0)); then
-        if [[ ${DEVBOX_TRY_KEEP_VOLUMES:-} == 1 ]]; then
+        if [[ ${DEVJAIL_TRY_KEEP_VOLUMES:-} == 1 ]]; then
             printf 'Volumes kept; remove with: podman volume rm %s\n' "${created_volumes[*]}"
         else
             podman volume rm --force "${created_volumes[@]}" >/dev/null ||
@@ -214,7 +214,7 @@ check_box() {
     local home_volume="$2"
 
     record INFO "box user: $(in_box "${container_name}" 'printf "%s, uid %s, USER %s, HOME %s" "$(id --user --name 2>/dev/null || echo "?")" "$(id --user)" "${USER}" "${HOME}"')"
-    if ! in_box "${container_name}" 'touch "${HOME}/devbox-probe" && rm "${HOME}/devbox-probe"' >/dev/null 2>&1; then
+    if ! in_box "${container_name}" 'touch "${HOME}/devjail-probe" && rm "${HOME}/devjail-probe"' >/dev/null 2>&1; then
         record FAIL "the box can't write its home volume; skipped this variant's other checks"
         return 1
     fi
@@ -239,7 +239,7 @@ check_box() {
     expect_allowed "${container_name}" "the box's store has the profile's closure registered" \
         'nix path-info --recursive "$1" >/dev/null' "${activation_package}"
     expect_allowed "${container_name}" "the box can add to its store, as the nixfiles box must" \
-        'printf "from the box\n" >"${HOME}/devbox-probe" && nix store add "${HOME}/devbox-probe" >/dev/null'
+        'printf "from the box\n" >"${HOME}/devjail-probe" && nix store add "${HOME}/devjail-probe" >/dev/null'
     # Nix's build sandbox wants them, which our seccomp profile will deny
     # ("To try" 3); activate builds one small thing, the user environment.
     record INFO "user namespaces in the box: $(in_box "${container_name}" 'unshare --user true 2>&1 && echo allowed' || true)"
@@ -298,7 +298,7 @@ check_box() {
 new_host_path() {
     local label="$1"
     local probe_file="${work_directory}/probe-${label}"
-    printf 'devbox try %s %s %s\n' "${label}" "$$" "$(date +%s.%N)" >"${probe_file}"
+    printf 'devjail try %s %s %s\n' "${label}" "$$" "$(date +%s.%N)" >"${probe_file}"
     "${nix_command[@]}" store add "${probe_file}"
 }
 
@@ -345,9 +345,9 @@ check_planted_link() {
 # The doc's proposal: the host's nix copies into the volume's directory.
 run_host_copy() {
     local variant=host-copy
-    local nix_volume="devbox-try-nix-${variant}-$$"
-    local home_volume="devbox-try-home-${variant}-$$"
-    local container_name="devbox-try-nix-${variant}-$$"
+    local nix_volume="devjail-try-nix-${variant}-$$"
+    local home_volume="devjail-try-home-${variant}-$$"
+    local container_name="devjail-try-nix-${variant}-$$"
 
     printf '\n== Variant %s: nix copy on the host into the volume\n' "${variant}"
     create_volume "${nix_volume}"
@@ -428,9 +428,9 @@ paths_missing_in_box() {
 # volume, so no process on the host touches a file the box can change.
 run_box_import() {
     local variant=box-import
-    local nix_volume="devbox-try-nix-${variant}-$$"
-    local home_volume="devbox-try-home-${variant}-$$"
-    local container_name="devbox-try-nix-${variant}-$$"
+    local nix_volume="devjail-try-nix-${variant}-$$"
+    local home_volume="devjail-try-home-${variant}-$$"
+    local container_name="devjail-try-nix-${variant}-$$"
 
     printf '\n== Variant %s: the host pipes its store into the box, which imports it\n' "${variant}"
     create_volume "${nix_volume}"
@@ -438,7 +438,7 @@ run_box_import() {
     start_box "${container_name}" "${nix_volume}" "${home_volume}"
 
     record INFO "the empty /nix volume in the box: $(in_box "${container_name}" 'stat --format "%u:%g, mode %a" /nix')"
-    if ! in_box "${container_name}" 'touch /nix/devbox-probe && rm /nix/devbox-probe' >/dev/null 2>&1; then
+    if ! in_box "${container_name}" 'touch /nix/devjail-probe && rm /nix/devjail-probe' >/dev/null 2>&1; then
         record FAIL "the box can't write its empty /nix volume; skipped this variant"
         return
     fi
@@ -506,7 +506,7 @@ command -v nix >/dev/null || {
 printf 'Image: %s (pulled if missing)\n' "${image}"
 podman image exists "${image}" || podman pull --quiet "${image}" >/dev/null
 
-work_directory="$(mktemp --directory --tmpdir devbox-try-nix.XXXXXX)"
+work_directory="$(mktemp --directory --tmpdir devjail-try-nix.XXXXXX)"
 
 # Built in nix's sandbox on the host, as a host switch builds; this activates
 # nothing here.

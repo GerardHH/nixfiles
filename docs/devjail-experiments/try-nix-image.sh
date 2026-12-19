@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Experiment "To try" 8 from docs/devbox.md: a box's /nix as an image built by
+# Experiment "To try" 8 from docs/devjail.md: a box's /nix as an image built by
 # Nix (nix-image.nix beside this script), mounted read-write at /nix, instead
 # of a volume the host fills ("To try" 7, try-nix-volume.sh).
 #
@@ -35,10 +35,10 @@
 #   runs as root.
 #
 # Environment:
-#   DEVBOX_TRY_IMAGE       - image to run the box from. Defaults to the Rust
-#                            dev-container image the first box will use.
-#   DEVBOX_TRY_KEEP_IMAGES - set to 1 to keep the two /nix images for a look;
-#                            by default they're removed at the exit.
+#   DEVJAIL_TRY_IMAGE       - image to run the box from. Defaults to the Rust
+#                             dev-container image the first box will use.
+#   DEVJAIL_TRY_KEEP_IMAGES - set to 1 to keep the two /nix images for a look;
+#                             by default they're removed at the exit.
 #
 # Outputs:
 #   One line per check (PASS, FAIL or INFO) and a summary. Leaves its logs in a
@@ -54,7 +54,7 @@ set -o errexit -o nounset -o pipefail
 
 # The MCR Rust image, as the first box will run it (pulled by the earlier
 # experiments already). Any image with bash and coreutils will do.
-image="${DEVBOX_TRY_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
+image="${DEVJAIL_TRY_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
 
 # This script's folder, which holds nix-image.nix, and the checkout two folders
 # up, which the image is built from.
@@ -104,7 +104,7 @@ clean_up() {
         podman volume rm --force "${created_volumes[@]}" >/dev/null 2>&1 || true
     fi
     if ((${#loaded_images[@]} > 0)); then
-        if [[ ${DEVBOX_TRY_KEEP_IMAGES:-} == 1 ]]; then
+        if [[ ${DEVJAIL_TRY_KEEP_IMAGES:-} == 1 ]]; then
             printf 'Images kept; remove with: podman image rm %s\n' "${loaded_images[*]}"
         else
             podman image rm --force "${loaded_images[@]}" >/dev/null ||
@@ -274,7 +274,7 @@ command -v nix >/dev/null || {
     exit 1
 }
 
-work_directory="$(mktemp --directory --tmpdir devbox-try-image.XXXXXX)"
+work_directory="$(mktemp --directory --tmpdir devjail-try-image.XXXXXX)"
 
 # The doc says 4.9.3 in places; the subpath option needs a newer one.
 record INFO "$(podman --version), storage driver $(podman info --format '{{.Store.GraphDriverName}}'), kernel $(uname --kernel-release)"
@@ -325,9 +325,9 @@ load_start="$(date +%s.%N)"
 record INFO "loading the same image again: $(seconds_since "${load_start}")"
 
 printf '\n== A box on the image\n'
-first_home_volume="devbox-try-image-home-first-$$"
+first_home_volume="devjail-try-image-home-first-$$"
 create_volume "${first_home_volume}"
-first_box="devbox-try-image-first-$$"
+first_box="devjail-try-image-first-$$"
 start_box_timed "${first_box}" "${nix_image}" "${first_home_volume}" "the first box"
 
 expect_allowed "${first_box}" "the box sees /nix/store and /nix/var, not /nix/nix" \
@@ -347,7 +347,7 @@ expect_allowed "${first_box}" "the box's store has the profile's closure registe
 # Before the box adds anything, to compare with the updated image's.
 first_path_count="$(in_box "${first_box}" 'registered_paths="$(nix path-info --all 2>/dev/null)" && printf "%s\n" "${registered_paths}" | wc --lines' || echo "unknown, as nix path-info failed")"
 record INFO "paths registered in the image's store: ${first_path_count}"
-added_path="$(in_box "${first_box}" 'printf "added in the first box %s\n" "$1" >"${HOME}/devbox-probe" && nix store add "${HOME}/devbox-probe" 2>/dev/null' "$$" || true)"
+added_path="$(in_box "${first_box}" 'printf "added in the first box %s\n" "$1" >"${HOME}/devjail-probe" && nix store add "${HOME}/devjail-probe" 2>/dev/null' "$$" || true)"
 if [[ ${added_path} == /nix/store/* ]]; then
     record PASS "the box can add to its store: ${added_path}"
 else
@@ -361,9 +361,9 @@ expect_allowed "${first_box}" "nvim runs from the profile" \
 activate_in_box "${first_box}" "activate again, nothing changed" || true
 
 printf '\n== A second box on the same image\n'
-second_home_volume="devbox-try-image-home-second-$$"
+second_home_volume="devjail-try-image-home-second-$$"
 create_volume "${second_home_volume}"
-second_box="devbox-try-image-second-$$"
+second_box="devjail-try-image-second-$$"
 start_box_timed "${second_box}" "${nix_image}" "${second_home_volume}" "the second box"
 if [[ ${added_path} == /nix/store/* ]]; then
     expect_failing "${second_box}" "the second box doesn't see the path the first added" \
@@ -382,7 +382,7 @@ fi
 podman rm --force --time 0 "${first_box}" >/dev/null
 # The same home volume, a new container: what a launcher that removes its box
 # at the exit gets at the next start.
-replaced_box="devbox-try-image-replaced-$$"
+replaced_box="devjail-try-image-replaced-$$"
 start_box_timed "${replaced_box}" "${nix_image}" "${first_home_volume}" "the first box's replacement"
 if [[ ${added_path} == /nix/store/* ]]; then
     expect_failing "${replaced_box}" "a new container doesn't have the path the old one added" \
@@ -424,9 +424,9 @@ fi
 shared_layers="$(comm -12 <(image_layers "${nix_image}" | sort) <(image_layers "${updated_image}" | sort) | wc --lines)"
 record INFO "the update shares ${shared_layers} of its $(image_layers "${updated_image}" | wc --lines) layers with the first image"
 
-updated_home_volume="devbox-try-image-home-updated-$$"
+updated_home_volume="devjail-try-image-home-updated-$$"
 create_volume "${updated_home_volume}"
-updated_box="devbox-try-image-updated-$$"
+updated_box="devjail-try-image-updated-$$"
 start_box_timed "${updated_box}" "${updated_image}" "${updated_home_volume}" "a box on the updated image"
 # The extra path has no references, so the update registers one path more.
 updated_path_count="$(in_box "${updated_box}" 'registered_paths="$(nix path-info --all 2>/dev/null)" && printf "%s\n" "${registered_paths}" | wc --lines' || echo "unknown, as nix path-info failed")"

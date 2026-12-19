@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Experiment "To try" 2 from docs/devbox.md: a checkout mounted into a box,
+# Experiment "To try" 2 from docs/devjail.md: a checkout mounted into a box,
 # with .git/config, .git/hooks and .git/commondir mounted read-only over it.
 #
 # Checks, in a throwaway repository:
@@ -20,7 +20,7 @@
 # - immutable: as git-dir, but .git/config gets `chattr +i` on the host
 #   instead of a read-only mount. The host's own config writes drop a mount
 #   on it (run 2026-12-18); the immutable flag holds for every writer, the
-#   host's git included, mount or no mount (Open 6 in docs/devbox.md). Also
+#   host's git included, mount or no mount (Open 6 in docs/devjail.md). Also
 #   checks the deliberate way to change it: chattr -i, the change, chattr +i.
 #
 # Usage:
@@ -36,8 +36,8 @@
 #   it on.
 #
 # Environment:
-#   DEVBOX_TRY_IMAGE - image with bash and git to run the box from. Defaults to
-#                      the Rust dev-container image the first box will use.
+#   DEVJAIL_TRY_IMAGE - image with bash and git to run the box from. Defaults to
+#                       the Rust dev-container image the first box will use.
 #
 # Outputs:
 #   One line per check (PASS, FAIL or INFO) and a summary. Leaves the
@@ -54,7 +54,7 @@ set -o errexit -o nounset -o pipefail
 
 # The MCR Rust image, as the first box will run it: pulling it once here also
 # makes it ready for the next experiment. Any image with bash and git will do.
-image="${DEVBOX_TRY_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
+image="${DEVJAIL_TRY_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
 
 # Where the repository sits in the box, as a dev-container would have it.
 box_workspace=/workspace
@@ -101,8 +101,8 @@ host_git() {
     git \
         -c core.hooksPath=/dev/null \
         -c commit.gpgsign=false \
-        -c user.name=devbox-try \
-        -c user.email=devbox-try@example.invalid \
+        -c user.name=devjail-try \
+        -c user.email=devjail-try@example.invalid \
         -C "${repository}" \
         "$@"
 }
@@ -208,7 +208,7 @@ expect_refused() {
 run_variant() {
     local mount_variant="$1"
     local repository="${work_directory}/${mount_variant}/repository"
-    local container_name="devbox-try-git-${mount_variant}-$$"
+    local container_name="devjail-try-git-${mount_variant}-$$"
 
     printf '\n== Variant %s: %s\n' "${mount_variant}" "${repository}"
     make_repository "${repository}"
@@ -235,7 +235,7 @@ run_variant() {
     # "refused" below passes for the wrong reason ("Permission denied"
     # everywhere, as in the first run). Then the rest of the variant says
     # nothing, so it stops here.
-    if ! in_box "${container_name}" 'touch .devbox-probe .git/devbox-probe && rm .devbox-probe .git/devbox-probe' >/dev/null 2>&1; then
+    if ! in_box "${container_name}" 'touch .devjail-probe .git/devjail-probe && rm .devjail-probe .git/devjail-probe' >/dev/null 2>&1; then
         record FAIL "the box can't write the checkout and .git; skipped this variant's other checks"
         podman rm --force --time 0 "${container_name}" >/dev/null
         return
@@ -284,7 +284,7 @@ run_variant() {
         # The host's own config write must fail now, loudly, instead of
         # replacing the file as it does in the other variants.
         local host_write_output
-        if host_write_output="$(host_git "${repository}" config devbox.try rewritten-on-host 2>&1)"; then
+        if host_write_output="$(host_git "${repository}" config devjail.try rewritten-on-host 2>&1)"; then
             record FAIL "host's config write: allowed despite chattr +i"
         else
             record PASS "host's config write: refused (${host_write_output%%$'\n'*})"
@@ -296,16 +296,16 @@ run_variant() {
         # The deliberate way to change the config: flag off, change, flag on.
         # The change replaces the file, so the flag goes on the new one.
         sudo chattr -i "${repository}/.git/config"
-        host_git "${repository}" config devbox.try changed-deliberately
+        host_git "${repository}" config devjail.try changed-deliberately
         sudo chattr +i "${repository}/.git/config"
-        record INFO "box sees devbox.try after the deliberate change: '$(in_box "${container_name}" 'git config --get devbox.try || true')' (host wrote 'changed-deliberately')"
+        record INFO "box sees devjail.try after the deliberate change: '$(in_box "${container_name}" 'git config --get devjail.try || true')' (host wrote 'changed-deliberately')"
         expect_refused "${container_name}" "git config after the deliberate change" \
             'git config core.fsmonitor "touch canary-after-change #"'
     else
         # The host's git replaces .git/config with a new file (a lock file
         # renamed over it), which drops the box's mount on it (run 2026-12-18).
-        host_git "${repository}" config devbox.try rewritten-on-host
-        record INFO "box sees devbox.try after the host's rewrite: '$(in_box "${container_name}" 'git config --get devbox.try || true')' (host wrote 'rewritten-on-host')"
+        host_git "${repository}" config devjail.try rewritten-on-host
+        record INFO "box sees devjail.try after the host's rewrite: '$(in_box "${container_name}" 'git config --get devjail.try || true')' (host wrote 'rewritten-on-host')"
         expect_refused "${container_name}" "git config after the host's rewrite" \
             'git config core.fsmonitor "touch canary-after-rewrite #"'
     fi
@@ -348,7 +348,7 @@ command -v chattr >/dev/null || {
 printf 'Image: %s (pulled if missing)\n' "${image}"
 podman image exists "${image}" || podman pull --quiet "${image}" >/dev/null
 
-work_directory="$(mktemp --directory --tmpdir devbox-try-git.XXXXXX)"
+work_directory="$(mktemp --directory --tmpdir devjail-try-git.XXXXXX)"
 
 run_variant files
 run_variant git-dir

@@ -19,8 +19,8 @@ Delete an item when it's done; git history keeps it.
   (clangd, nixd, …), as Copilot has through VSCode: definitions, references and
   diagnostics instead of grep. Claude Code already has an `LSP` tool (fed by
   plugins); check what it needs to use our servers, and whether Copilot CLI has
-  the same or can get it through MCP. Ties in with the
-  devbox in Now. Its lua_ls lacks nvim's settings: see "Agents run
+  the same or can get it through MCP. Ties in with
+  devjail in Now. Its lua_ls lacks nvim's settings: see "Agents run
   formatters and analyzers" in Next.
 
 - 2026-11-14 · Sandbox read denials with a leading `**` don't work on Linux:
@@ -63,28 +63,28 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-19 · Devbox
+### 2026-12-19 · devjail
 
-A container per project for the agent and me: goals, decisions, open questions
-and plan in `docs/devbox.md`. Read it before working on this, and keep it
-current: what gets built turns from plan into how it works. Steps 1 and 2 of its
-plan are done: host config on a switch only (2026-12-12), and nvim's plugins
-through Nix (switched 2026-12-13). Left from step 2: removing lazy.nvim's old
-clones (`lazy`, `lazy-rocks`, `lazylazy.nvim` in `~/.local/share/nvim`) and the
-empty `site/pack/core` there that `:checkhealth lazy` warns about. Its open
-items are in the doc's "nvim's plugins through Nix": nvim itself from unstable,
-dropping log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
-nvim-web-devicons, rustaceanvim's three major versions, `<Tab>` in blink v1.
-Next (decided 2026-12-18): a first Rust box, step 4 of the plan, for an
-open-source Rust project starting within days. Its experiments are done: the git
-mounts ("To try" 2) and `/nix` as an image podman mounts ("To try" 8, decided
-2026-12-19, with the import of "To try" 7 as the fallback). It's built as a
-module of its own from the start, to publish once it matures (decided
-2026-12-19): the doc's "The module" and "The launcher". Step 4 is split into
-sub-steps of a session each, with what "done" means for each; start a session at
-the first one not done. Next: 4.1, the name (`devjail` proposed; no project of
-that name found in a web search on 2026-12-19, to check by hand), then 4.2, the
-module's skeleton and the `/nix` image as a flake output.
+Was "the devbox" until 2026-12-19. A container per project for the agent and me:
+goals, decisions, open questions and plan in `docs/devjail.md`. Read it before
+working on this, and keep it current: what gets built turns from plan into how
+it works. Steps 1 and 2 of its plan are done: host config on a switch only
+(2026-12-12), and nvim's plugins through Nix (switched 2026-12-13). Left from
+step 2: removing lazy.nvim's old clones (`lazy`, `lazy-rocks`, `lazylazy.nvim`
+in `~/.local/share/nvim`) and the empty `site/pack/core` there that
+`:checkhealth lazy` warns about. Its open items are in the doc's "nvim's plugins
+through Nix": nvim itself from unstable, dropping log-highlight.nvim and
+markdown-table-mode.nvim, mini.icons for nvim-web-devicons, rustaceanvim's three
+major versions, `<Tab>` in blink v1. Next (decided 2026-12-18): a first Rust
+box, step 4 of the plan, for an open-source Rust project starting within days.
+Its experiments are done: the git mounts ("To try" 2) and `/nix` as an image
+podman mounts ("To try" 8, decided 2026-12-19, with the import of "To try" 7 as
+the fallback). It's built as a module of its own from the start, to publish once
+it matures (decided 2026-12-19): the doc's "The module" and "The launcher". Step
+4 is split into sub-steps of a session each, with what "done" means for each;
+start a session at the first one not done. 4.1, the name, is done: `devjail`
+(decided 2026-12-19). Next: 4.2, the module's skeleton and the `/nix` image as a
+flake output.
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).
@@ -93,8 +93,8 @@ write (step 6).
 
 ### 2026-12-08 · An agent as first pass on colleagues' reviews
 
-High priority, apart from the devbox work. For merge requests by others (and
-their agents), not my own agent's changes: those keep the flow in "How I take in
+High priority, apart from devjail work. For merge requests by others (and their
+agents), not my own agent's changes: those keep the flow in "How I take in
 changes" below, and a review of my own work would be a second skill. Requests
 written with agents come in bigger and looser, and reviewing them takes me ever
 longer. Let an agent go over a request first, so I start from a list instead of
@@ -104,7 +104,7 @@ the raw diff.
   (`config/agents/skills/first-pass-review/`), linked into `~/.claude/skills`
   by `home/modules/claude.nix`. Claude Code and Copilot in VSCode both read
   that folder; work code goes to Copilot only (see "Variants" in
-  `docs/devbox.md`). In nixfiles only, until I enjoy the way of working and
+  `docs/devjail.md`). In nixfiles only, until I enjoy the way of working and
   the team is interested. I check out the branch in my own checkout. The
   skill asks for the target branch (main, master or a feature branch), the
   pasted description and the CI result (with the failing log, if any); the
@@ -156,15 +156,15 @@ the raw diff.
   (`dotfiles.repository`, `dotfiles.installCommand`) clones a repo into every
   container it makes; an install command could link the skills into
   `~/.agents/skills` there, from what's pushed to GitHub.
-- Later, with the devbox: review in a checkout of its own per branch, so my
+- Later, with devjail: review in a checkout of its own per branch, so my
   tree stays mine and every review gets a clean build. Built and tested once
   as a worktree script on 2026-12-08, then dropped before it was committed. A
   dev-container belongs to the folder it's opened from (VSCode and the
   `devcontainer` CLI label it with that folder), so a worktree or clone in a
   folder of its own gets a container of its own by default. Two shapes:
   - A container per review checkout: fully apart, but a container start per
-    review (VSCode installs its server and extensions in each, the devbox
-    nixfiles' install). Then not a git worktree: its `.git` file points at
+    review (VSCode installs its server and extensions in each, devjail
+    the profile's image). Then not a git worktree: its `.git` file points at
     the main repo by absolute path, which a container that mounts only the
     project folder can't see (`worktree.useRelativePaths` adds a repository
     extension an older git in the image may refuse). A local clone per
@@ -175,11 +175,11 @@ the raw diff.
     paths resolve, and I move between them with `cd` or Open Folder; each
     keeps its own build directory. Reviews then share the box's state
     (history, anything installed by hand) with my own work. Needs mounts I
-    control: the devbox's, or the team's `devcontainer.json` in VSCode. Fits
+    control: devjail's, or the team's `devcontainer.json` in VSCode. Fits
     the agent worktrees in "How I take in changes" below, which have the same
     `.git` problem.
   - VSCode with the one box: "Dev Containers: Attach to Running Container…"
-    joins the devbox's container, and Open Folder from there stays in it.
+    joins the devjail container, and Open Folder from there stays in it.
     Not "Reopen in Container" from a worktree on the host: that builds a new
     container for that folder, without the mounts. Attaching skips the
     project's `devcontainer.json` (extensions, `remoteUser`); "Dev
@@ -232,7 +232,7 @@ the raw diff.
 
 Claude ran stylua and rumdl on the agent-review specs, but no Lua analyzer;
 lua-language-server's check then found 10 real warnings (fixed). Make linting
-something the agent can't skip. Moved below the devbox (2026-11-17); once the
+something the agent can't skip. Moved below devjail (2026-11-17); once the
 agents run in the dev-container, the tools come from its toolchain and the hook
 runs there.
 
@@ -262,9 +262,9 @@ runs there.
 
 ### 2026-12-13 · How I take in changes from Claude and Copilot
 
-To explore (2026-11-17), after the devbox in Now: the agent works in a git
-worktree of its own, on its own branch, so its work arrives as a real merge
-request instead of unstaged changes in my tree.
+To explore (2026-11-17), after devjail in Now: the agent works in a git worktree
+of its own, on its own branch, so its work arrives as a real merge request
+instead of unstaged changes in my tree.
 
 - A script on the host (or `bin/nix-devcontainer.sh` with a flag) creates the
   worktree (`git worktree add ../<repo>-<task> -b agent/<task>`) and opens the
@@ -284,8 +284,8 @@ request instead of unstaged changes in my tree.
   main `.git` at the same path, or use `worktree.useRelativePaths` (git 2.48+;
   check).
 - Security: a writable shared `.git` lets the agent plant hooks or config
-  that run on the host at my next git command in that repo. What the devbox
-  does about it: "git in a shared checkout" in `docs/devbox.md`; check that it
+  that run on the host at my next git command in that repo. What devjail
+  does about it: "git in a shared checkout" in `docs/devjail.md`; check that it
   holds for a worktree, which has a `commondir` of its own.
 
 The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
@@ -374,9 +374,9 @@ The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
   Claude on the host has changes pending.
 
 Goal: one setup, done once, that serves Claude Code and Copilot CLI alike (see
-the devbox in Now). The agent may write in the project, as long as I can read
-every change and accept or reject it per line, per hunk, per file or all at
-once. Its experiments still stay in `/tmp`.
+devjail in Now). The agent may write in the project, as long as I can read every
+change and accept or reject it per line, per hunk, per file or all at once. Its
+experiments still stay in `/tmp`.
 
 Inspiration: smnatale/coderabbit.nvim. It runs the CodeRabbit CLI (`cr`) on
 uncommitted changes, committed ones, or both (`review.type`, against
@@ -409,7 +409,7 @@ accepted.
   which gitsigns' `preview_hunk_inline` partly gives.
 - Keep the agent's changes apart from mine: start from a clean tree (commit or
   stash first), or the worktree above.
-- "Staged means I accepted it" stays a rule: `.git` is writable in the devbox
+- "Staged means I accepted it" stays a rule: `.git` is writable in devjail
   so I can stage there, and the agent shares it (decided 2026-12-01).
 - Or as git conflicts: the agent writes conflict markers, I pick a side with
   git-conflict.nvim (see its item below).
@@ -446,7 +446,7 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
   adapter (`claude-agent-acp`, on the Agent SDK), and nvim clients such as
   codecompanion.nvim drive either. One front-end for both, each subscription
   in its own harness: decided (2026-11-17) for keeping work on Copilot and
-  personal on Claude, with agentic.nvim in the devbox (see Now). Check
+  personal on Claude, with agentic.nvim in devjail (see Now). Check
   whether the adapter counts as Claude Code under Anthropic's terms (below);
   claudecode.nvim runs the Claude Code binary itself, so it's safe either
   way. Plugins to try (2026-11-17):
@@ -469,7 +469,7 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     `"disable"` (tried 2026-11-19: agentic shows "rejected because of
     internal error"). That setting also blocks
     `--dangerously-skip-permissions`; the box gets settings of its own
-    ("Agent config" in `docs/devbox.md`). CLAUDE.md, `TODO.md` and memory
+    ("Agent config" in `docs/devjail.md`). CLAUDE.md, `TODO.md` and memory
     load as in the CLI (checked 2026-11-19). Effort: the adapter takes the
     starting level from a top-level `effortLevel` only, not from
     `modelSettings`, so ours (`high` for Opus) doesn't reach it; it falls
@@ -752,7 +752,7 @@ at different widths (the container forces `TERM=xterm-256color`).
 ### 2026-10-07 · tmux plugins through nix
 
 Replace tpm (`~/.tmux/plugins`) with nix-installed plugins, with the same split
-as nvim's ("nvim's plugins through Nix" in `docs/devbox.md`):
+as nvim's ("nvim's plugins through Nix" in `docs/devjail.md`):
 `config/tmux/tmux.conf` stays a linked file (all `@options` and behaviour,
 reloadable with `source-file`). Nix writes one `run-shell <plugin>.rtp` line per
 plugin to `~/.local/share/tmux-nix/plugins.conf`, which `tmux.conf` sources with
@@ -904,7 +904,7 @@ required steps. No rebuild is needed: `hm_switch` already activated the profile;
 already drops into a new shell. Open: on a fresh host, the shell that ran
 `install.sh` lacks the new PATH and bashrc, so "open a new shell" may still be
 needed there. Check, then reword it, or leave it out where it isn't needed.
-(Skipping the switch when nothing changed is in `docs/devbox.md`, "Starting a
+(Skipping the switch when nothing changed is in `docs/devjail.md`, "Starting a
 box".)
 
 ### 2026-10-16 · Completion for `bin/nix-devcontainer.sh`
@@ -984,9 +984,9 @@ copies through OSC 52 but serves `+`/`*` pastes from register 0, because most
 terminals refuse OSC 52 reads. With `mouse` on, a middle click goes to nvim,
 which pastes `*`; Shift+middle click is the terminal's own primary paste.
 
-The two options so far let the agent in the devbox read the host's clipboard, so
+The two options so far let the agent in devjail read the host's clipboard, so
 they're out: bind-mounting the Wayland socket (with wl-clipboard), or OSC 52
-reads answered by tmux ("Starting a box" in `docs/devbox.md`). Left: Ghostty
+reads answered by tmux ("Starting a box" in `docs/devjail.md`). Left: Ghostty
 asking me per read ("Ghostty" below), if tmux can pass the read on
 (`get-clipboard request`; check). Or leave it.
 
@@ -1002,8 +1002,8 @@ For now live-preview.nvim (`<leader>vp`, in
 `config/nvim/lua/plugins/markdown.lua`) shows Markdown with its Mermaid diagrams
 in the browser, on the host only. In a container it can't open a browser, and
 its server listens on the container's `127.0.0.1` (reachable from the host only
-with `--network=host`, as work containers have; not at all in the devbox). Find
-the nicest way to see them in nvim itself, which also covers the container.
+with `--network=host`, as work containers have; not at all in devjail). Find the
+nicest way to see them in nvim itself, which also covers the container.
 
 Pictures need a terminal with the Kitty graphics protocol. Alacritty lacks it
 (check whether 0.17 still does); Ghostty (1.4.0 in nixpkgs) has it, and so do
@@ -1018,7 +1018,7 @@ touches:
 - tmux's `allow-passthrough`, off by default. `on` lets every program in the
   pane send escape codes to the terminal around tmux, so set it on the pane
   that needs it only (`tmux set-option -p`).
-- Ghostty's own limits, for the devbox: `clipboard-read` is `ask` by default
+- Ghostty's own limits, for devjail: `clipboard-read` is `ask` by default
   (`deny` is safer), and `clipboard-write` `allow`, which `clipboard.lua` needs.
   Leave `title-report` off. Through the Kitty protocol a program can name a file
   for Ghostty to load, which is then one on the host: only shown, but check for
@@ -1028,7 +1028,7 @@ Then in nvim:
 
 - snacks.nvim's `image` module (proposed) draws pictures and Mermaid blocks
   where they sit, and supports Ghostty. It needs ImageMagick, and for Mermaid
-  `mmdc` (mermaid-cli, in nixpkgs), which starts Chromium. In the devbox:
+  `mmdc` (mermaid-cli, in nixpkgs), which starts Chromium. In devjail:
   - It doesn't see the host's tmux or Ghostty: `TMUX` isn't set, and tmux
     answers for the terminal. `SNACKS_TMUX=true` and `SNACKS_GHOSTTY=true`
     force both.
@@ -1061,9 +1061,9 @@ Then in nvim:
 
 ### 2026-12-13 · nvim without lazy.nvim
 
-Nix brings the plugins now ("nvim's plugins through Nix" in `docs/devbox.md`),
+Nix brings the plugins now ("nvim's plugins through Nix" in `docs/devjail.md`),
 so lazy.nvim mostly just loads them. It stays for now, as the rewrite isn't
-needed for the devbox. Dropping it is possible later, from the same directory of
+needed for devjail. Dropping it is possible later, from the same directory of
 plugins, and changes all plugin files:
 
 - Nix puts the plugins on the packpath (`pack/nix/{start,opt}`), and the config
@@ -1094,7 +1094,7 @@ colours from its dap integration. With both installed the plugin wins
 (`g:colors_name` is `catppuccin-mocha`). To check: disable the plugin and
 compare C++, Lua and Nix files with diagnostics, a diff and the dap UI; keep the
 plugin if the gaps show. One plugin fewer in "nvim's plugins through Nix" in
-`docs/devbox.md`.
+`docs/devjail.md`.
 
 ### 2026-10-04 · Code-aware spell checker in nvim
 

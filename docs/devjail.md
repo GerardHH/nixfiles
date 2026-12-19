@@ -1,15 +1,17 @@
-# Devbox
+# devjail
 
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
 Status (2026-12-19): designed; steps 1 to 3 of the [plan](#plan) done, so far as
-the Rust box needs them. Next a first Rust box, built as a module, from step
-4.1. "Planned" below means just that. As parts get built, their section turns
-into how it works. Every claim marked _tested_ was tried, the rest comes from
-documentation or source code, and _to try_ means neither.
+the Rust box needs them, and the name of 4.1. Next a first Rust box, built as a
+module, from step 4.2. "Planned" below means just that. As parts get built,
+their section turns into how it works. Every claim marked _tested_ was tried,
+the rest comes from documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
+
+Called "the devbox" until 2026-12-19, as older commits name it.
 
 ## Contents
 
@@ -87,7 +89,7 @@ on the host. Each can change the design.
    Code and Copilot CLI going through it, with a placeholder for a token in the
    box and the real one added by the proxy.
 2. Done (2026-12-18): the git mounts, with
-   `docs/devbox-experiments/try-git-mounts.sh`; what came of it is in
+   `docs/devjail-experiments/try-git-mounts.sh`; what came of it is in
    [git](#git-in-a-shared-checkout).
 3. `nix build` and `home-manager build` with a store of its own under our
    seccomp profile. The least certain one: nix's build sandbox wants user
@@ -100,7 +102,7 @@ on the host. Each can change the design.
 6. `get-clipboard off` in the host's tmux (set 2026-12-12; copying still
    works, _tested_): that a clipboard read from a pane gets no answer.
 7. Done (2026-12-19): filling a box's `/nix` volume from the host, with
-   `docs/devbox-experiments/try-nix-volume.sh`. How it goes now is in
+   `docs/devjail-experiments/try-nix-volume.sh`. How it goes now is in
    [Starting a box](#starting-a-box). `nix copy` from the host into the
    volume, the proposal before, is out. The box planted links in the volume,
    and the host's next copy followed two of the three: `/nix/var/nix` (it wrote
@@ -109,9 +111,9 @@ on the host. Each can change the design.
    next store path held: nix removes what sits there before writing. So the
    host pipes its store into the box, and the box's nix imports it.
 8. The box's `/nix` as an image instead of a volume, with
-   `docs/devbox-experiments/try-nix-image.sh`. dockerTools builds an image of
+   `docs/devjail-experiments/try-nix-image.sh`. dockerTools builds an image of
    the closure with its store database
-   (`docs/devbox-experiments/nix-image.nix`). podman loads it, and mounts its
+   (`docs/devjail-experiments/nix-image.nix`). podman loads it, and mounts its
    `/nix` at `/nix`, writable into the container's own layer
    (`--mount type=image,…,subpath=/nix,rw=true`). It replaces the import
    (decided 2026-12-19): about 30 lines of Nix and 10 of bash in place of about
@@ -180,15 +182,12 @@ on the host. Each can change the design.
    [The first Rust box](#the-first-rust-box), built as a module from the start
    (decided 2026-12-19, see [The module](#the-module)). Each sub-step is a
    session of its own; start at the first that isn't done:
-   1. **The name.** `devjail` is proposed: a web search (2026-12-19) found no
-      project of that name, only a user called that in one project's setup
-      steps. Check GitHub, crates.io, npm and nixpkgs by hand, then decide.
-      The name goes to the module's folder, the launcher, the profile, the
-      flake outputs and `~/.config/<name>/`; this doc keeps "box" for the idea.
-      Below, `devjail` stands for whatever is picked.
+   1. **The name.** Done: `devjail` (decided 2026-12-19). It goes to the
+      module's folder, the launcher, the profile, the flake outputs and
+      `~/.config/devjail/`; this doc keeps "box" for the idea.
    2. **The module's skeleton and the image.** The `devjail/` folder and the
       flake outputs of [The module](#the-module), with the image function from
-      `docs/devbox-experiments/nix-image.nix`, and the Home Manager module with
+      `docs/devjail-experiments/nix-image.nix`, and the Home Manager module with
       what every box needs: nix in the packages, a `.bash_profile` that reads
       `.bashrc` (step 4 of [Starting a box](#starting-a-box)), and
       `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)). Done
@@ -242,7 +241,7 @@ flowchart LR
             proxy["Proxy: list of hosts, log"]
         end
     end
-    subgraph box["The devbox, one container: no network, no secrets"]
+    subgraph box["A box, one container: no network, no secrets"]
         nvim["nvim + agentic.nvim"]
         agent["Agent: Claude or Copilot"]
         tools["Tools: the project's image + profile from Nix"]
@@ -277,7 +276,7 @@ in a box: what my shell can use, the agent can use.
 
 ```mermaid
 flowchart TD
-    start(["devbox in a project"]) --> resolve["Resolve the real path"]
+    start(["devjail in a project"]) --> resolve["Resolve the real path"]
     resolve --> claimed{"Settings for this path?"}
     claimed -->|no| default["Personal, default image"]
     claimed -->|yes| variant["Its variant: agent, hosts, token, image"]
@@ -343,7 +342,7 @@ internet in the box:
 
 1. The launcher evaluates the profile's image on the host: dockerTools' image
    of the activation package and the nix from the same nixpkgs, with their
-   store database (`docs/devbox-experiments/nix-image.nix` for now). It
+   store database (`docs/devjail-experiments/nix-image.nix` for now). It
    evaluates from the checkout, like a host switch. The image's tag is the
    hash of its config and evaluates without a build, so the launcher builds
    and loads the image only when `podman image exists` says no. The build
@@ -402,9 +401,9 @@ host checks the box's list of missing paths against its own, as the box could
 add a path outside the closure, or an option (`--option plugin-files` with a
 library from the checkout would load it into the host's nix). It costs 3.5 GB
 per project and 10 s on a first fill, keeps the box's writes, and is about 40
-lines of bash (`docs/devbox-experiments/try-nix-volume.sh`, variant box-import).
-Not `nix copy` into the volume: the host's nix followed the links the box
-planted there.
+lines of bash (`docs/devjail-experiments/try-nix-volume.sh`, variant
+box-import). Not `nix copy` into the volume: the host's nix followed the links
+the box planted there.
 
 Why not let `install.sh` set up Nix in each box instead (considered 2026-12-08):
 every box would need the installer's host, the nix cache and GitHub on its list;
@@ -554,7 +553,7 @@ flowchart LR
     end
     base --> directory
     personal -->|switch| directory
-    work -->|"to settle: sops or a path"| directory["~/.config/devbox/projects/ on the host"]
+    work -->|"to settle: sops or a path"| directory["~/.config/devjail/projects/ on the host"]
     directory --> launcher["Launcher"]
     directory --> proxy["Proxy"]
 ```
@@ -577,7 +576,7 @@ My own Claude subscription and personal Copilot are for personal projects. It's
 fixed per box, not per prompt, so picking wrong can't happen.
 
 - A variant is a profile, in place of the one `container` profile now: a shared
-  devbox module (nvim, agentic.nvim, shell, agents) plus a small module with
+  devjail module (nvim, agentic.nvim, shell, agents) plus a small module with
   what differs: tools, agent and token, base hosts, model pin. Adding one should
   be a new module and an entry in a list, not edits across scripts.
 - A box refuses another variant's projects before it mounts anything.
@@ -704,7 +703,7 @@ as it has no access to the host's tmux.
 ```mermaid
 sequenceDiagram
     actor Me
-    box rgba(137, 180, 250, 0.25) The devbox: one container
+    box rgba(137, 180, 250, 0.25) The box: one container
         participant Nvim as nvim
         participant Agent as Agent
         participant Checkout as Checkout, mounted from the host
@@ -813,10 +812,10 @@ Decided 2026-12-19: the box is built as a module of its own from the start, so
 it can be published once it has matured. Until then it lives in nixfiles, in a
 folder of its own, and nixfiles uses it only the way a stranger would.
 
-- **Where:** `devjail/` at the root of nixfiles (the name is step 4.1 of the
-  [plan](#plan)): the launcher, the image function, the Home Manager module
-  and, later, a README. Later still a repository of its own, taken back in as
-  a flake input, as the nvim plugins are.
+- **Where:** `devjail/` at the root of nixfiles: the launcher, the image
+  function, the Home Manager module and, later, a README. Later still a
+  repository of its own, taken back in as a flake input, as the nvim plugins
+  are.
 - **Flake outputs** (proposed; settled in step 4.2):
   - `homeModules.devjail`: what every box's profile needs, nothing of ours.
   - `lib.devjail.mkNixImage`: the image of a Home Manager configuration's
@@ -836,7 +835,7 @@ folder of its own, and nixfiles uses it only the way a stranger would.
   security-critical code stays in that one folder, small enough to review.
 - **Not generalised early:** it does what our Rust, nixfiles and work boxes
   need. Docker, macOS, other shells or agents wait until someone asks.
-- **The experiments** in `docs/devbox-experiments/` stay as they are. Their
+- **The experiments** in `docs/devjail-experiments/` stay as they are. Their
   checks that guard something at every start (the store's owner, the git
   mounts) move into the launcher's self-check.
 

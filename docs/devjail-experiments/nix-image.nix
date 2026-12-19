@@ -1,4 +1,4 @@
-# A box's /nix as an image, for "To try" 8 in docs/devbox.md: the profile's
+# A box's /nix as an image, for "To try" 8 in docs/devjail.md: the profile's
 # activation package and the nix from the same nixpkgs, with their store
 # database, built by dockerTools. try-nix-image.sh builds it and mounts its
 # /nix into a box (`--mount type=image,…,subpath=/nix,rw=true`), in place of a
@@ -23,11 +23,11 @@ let
     inherit (homeConfiguration) pkgs;
 
     extraPaths = pkgs.lib.optional (extraText != null) (
-        pkgs.writeTextDir "share/devbox-try/extra" extraText
+        pkgs.writeTextDir "share/devjail-try/extra" extraText
     );
 in
 pkgs.dockerTools.streamLayeredImage {
-    name = "devbox-try-nix";
+    name = "devjail-try-nix";
     # nix's out alone: activate needs nix-env and nix-build, not its man pages
     # or headers. dockerTools also links these into the image's root, which
     # the box never sees, as only /nix is mounted.

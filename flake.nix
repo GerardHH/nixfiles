@@ -37,7 +37,7 @@
             url = "github:azabiong/vim-highlighter";
             flake = false;
         };
-        # TODO: Proposed to go (docs/devbox.md, "nvim's plugins through Nix"): nvim's own
+        # TODO: Proposed to go (docs/devjail.md, "nvim's plugins through Nix"): nvim's own
         # syntax/log.vim, and rumdl's table alignment on save. Kept until decided,
         # so the switch to Nix doesn't drop them on the side.
         log-highlight-nvim = {

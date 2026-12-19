@@ -8,7 +8,7 @@
     # flake: Home Manager copies it to the store and links it from there. So
     # every profile, boxes too, runs only what a switch activated, not what an
     # agent wrote in the checkout since. See "The host: config on a switch only"
-    # in docs/devbox.md.
+    # in docs/devjail.md.
     _module.args.link = repository_path: ../. + "/${repository_path}";
 
     home.username = username;

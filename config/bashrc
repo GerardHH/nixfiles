@@ -28,7 +28,7 @@ if [[ -f /run/.containerenv || -f /.dockerenv || -n ${REMOTE_CONTAINERS:-} ]]; t
     export PATH="${_nix_profile_store_path}/bin:$PATH"
     unset _nix_profile_store_path
 elif [[ -n ${XDG_RUNTIME_DIR:-} && -d ${XDG_RUNTIME_DIR} ]]; then
-    # Host, where pre-commit still runs until I work in the devbox: a link in
+    # Host, where pre-commit still runs until I work in devjail: a link in
     # the runtime dir (/run/user/<uid>, outside $HOME) to ~/.nix-profile.
     # Unlike the store path it follows every switch, so open shells, tmux and
     # the git hooks they start get the new programs. The runtime dir is a
