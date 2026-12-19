@@ -83,8 +83,9 @@ the fallback). It's built as a module of its own from the start, to publish once
 it matures (decided 2026-12-19): the doc's "The module" and "The launcher". Step
 4 is split into sub-steps of a session each, with what "done" means for each;
 start a session at the first one not done. 4.1, the name, is done: `devjail`
-(decided 2026-12-19). Next: 4.2, the module's skeleton and the `/nix` image as a
-flake output.
+(decided 2026-12-19). 4.2, the module's skeleton and the `/nix` image as a flake
+output, is done (2026-12-19; its test: `devjail/tests/image-test.sh`). Next:
+4.3, the `devjail-rust` profile.
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).
@@ -925,7 +926,7 @@ works in e.g. `home/modules/languages/nix.nix`, and whether the
 and whether files outside the configuration's entry point need their own options
 expression.
 
-### 2026-10-15 · Smoke test after `bin/nix-update.sh`
+### 2026-12-19 · Smoke test after `bin/nix-update.sh`
 
 One script with a section per program, each failing loudly when a nixpkgs bump
 breaks our config. Open: a separate `bin/` script or a step at the end of
@@ -948,8 +949,11 @@ Sections, most valuable first:
   and the nix-installed ones once "tmux plugins through nix" lands.
 - Other profiles: `nix build --dry-run` of
   `homeConfigurations.<profile>.activationPackage` for each profile, as
-  `nix-update.sh` only builds the active one. Flake `checks` (none yet) would be
-  the natural home.
+  `nix-update.sh` only builds the active one. Flake `checks` would be the
+  natural home: they exist since 2026-12-19, for devjail (its checks and the
+  container profile's `/nix` image; "The module" in `docs/devjail.md`).
+- devjail: `nix flake check`, then `devjail/tests/image-test.sh` on each
+  `nix-image-<profile>` output, as a bump changes every box's image.
 - Links and secrets: no dangling links under `~/.ssh` (sops-nix failed to
   decrypt), `~/.config` or `~/.claude` (a `link "config/…"` target moved);
   `ssh -G <host>` parses the generated config.

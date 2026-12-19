@@ -16,6 +16,25 @@
         "type": "github"
       }
     },
+    "devjail": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "path": "./devjail",
+        "type": "path"
+      },
+      "original": {
+        "path": "./devjail",
+        "type": "path"
+      },
+      "parent": []
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -175,6 +194,7 @@
     "root": {
       "inputs": {
         "agentic-nvim": "agentic-nvim",
+        "devjail": "devjail",
         "fzf-tab-completion": "fzf-tab-completion",
         "home-manager": "home-manager",
         "log-highlight-nvim": "log-highlight-nvim",

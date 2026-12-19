@@ -20,6 +20,11 @@
             url = "github:Mic92/sops-nix";
             inputs.nixpkgs.follows = "nixpkgs";
         };
+        devjail = {
+            url = "path:./devjail";
+            inputs.nixpkgs.follows = "nixpkgs";
+            inputs.home-manager.follows = "home-manager";
+        };
 
         # nvim plugins that nixpkgs lacks. home/modules/nvim.nix builds them with
         # buildVimPlugin next to the ones it takes from nixpkgs-unstable; these are
@@ -53,11 +58,14 @@
     outputs =
         {
             nixpkgs,
+            # The flake's own outputs, for the images of its profiles.
+            self,
             nixpkgs-unstable,
             home-manager,
             fzf-tab-completion,
             nixgl,
             sops-nix,
+            devjail,
             agentic-nvim,
             nvim-recorder,
             vim-highlighter,
@@ -127,6 +135,18 @@
                 };
         in
         {
+            packages.${system}.nix-image-container = devjail.lib.mkNixImage {
+                homeConfiguration = self.homeConfigurations.container.extendModules {
+                    modules = [ devjail.homeModules.devjail ];
+                };
+            };
+            checks.${system} = {
+                inherit (self.packages.${system}) nix-image-container;
+            }
+            // nixpkgs.lib.mapAttrs' (
+                check_name: check: nixpkgs.lib.nameValuePair "devjail-${check_name}" check
+            ) devjail.checks.${system};
+
             homeConfigurations = {
                 container = mkHome {
                     username = "ubuntu";

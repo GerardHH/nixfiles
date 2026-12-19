@@ -5,9 +5,10 @@ the same tools, and in which the agent may do as it likes.
 
 Status (2026-12-19): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the name of 4.1. Next a first Rust box, built as a
-module, from step 4.2. "Planned" below means just that. As parts get built,
-their section turns into how it works. Every claim marked _tested_ was tried,
-the rest comes from documentation or source code, and _to try_ means neither.
+module, from step 4.3 (4.2 done). "Planned" below means just that. As parts get
+built, their section turns into how it works. Every claim marked _tested_ was
+tried, the rest comes from documentation or source code, and _to try_ means
+neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -194,7 +195,20 @@ on the host. Each can change the design.
       `--impure`, and a box on its image activates and runs nvim, as the
       first box of `try-nix-image.sh` does. The experiments stay as they are
       (decided 2026-12-19; maybe revisited), so the script keeps building
-      from its own `nix-image.nix`.
+      from its own `nix-image.nix`. Done (2026-12-19, see
+      [The module](#the-module)), _tested_ with the module's test, run from
+      the checkout's root:
+
+      ```bash
+      devjail/tests/image-test.sh .#nix-image-container 'nvim --headless +quitall'
+      ```
+
+      All 10 checks passed (podman 5.7.0): the tag evaluates without
+      `--impure` (4.8 s), the stream script builds (9.2 s) and loads
+      (28.8 s), the labels are there, the box owns its store, `activate` runs
+      offline (0.3 s), and a login shell finds nix from the profile and runs
+      nvim.
+
    3. **The `devjail-rust` profile** in nixfiles: the container profile, the
       module's Home Manager module, and Claude with the box's own settings and
       `CLAUDE.md` ("The profile" in [The first Rust box](#the-first-rust-box)).
@@ -344,7 +358,7 @@ internet in the box:
 
 1. The launcher evaluates the profile's image on the host: dockerTools' image
    of the activation package and the nix from the same nixpkgs, with their
-   store database (`docs/devjail-experiments/nix-image.nix` for now). It
+   store database (`devjail/nix-image.nix`, see [The module](#the-module)). It
    evaluates from the checkout, like a host switch. The image's tag is the
    hash of its config and evaluates without a build, so the launcher builds
    and loads the image only when `podman image exists` says no. The build
@@ -391,10 +405,11 @@ internet in the box:
    fresh home volume has no `.profile` or `.bash_profile`, which an image's
    home skeleton brings, so a login shell doesn't read `.bashrc`. And
    `.bashrc` gets `~/.nix-profile/bin` from nix's `nix.sh`, which today only
-   the host's `/nix` has. Proposed: nix in the box's profile (it's the nix the
-   image takes along anyway), which puts `nix.sh` in
-   `~/.nix-profile/etc/profile.d`, and a `.bash_profile` from the profile
-   that reads `.bashrc`.
+   the host's `/nix` has. So the module's Home Manager module puts nix in the
+   box's profile (the nix the image takes along anyway), which puts `nix.sh`
+   in `~/.nix-profile/etc/profile.d`, and writes a `.bash_profile` that reads
+   `.bashrc`. With it a login shell finds the profile's programs (_tested_
+   2026-12-19).
 
 The fallback, also tested ("To try" 7): a `/nix` volume per project, filled by
 the box's own nix from what the host pipes in. Nix's own closure goes in with
@@ -818,28 +833,81 @@ Decided 2026-12-19: the box is built as a module of its own from the start, so
 it can be published once it has matured. Until then it lives in nixfiles, in a
 folder of its own, and nixfiles uses it only the way a stranger would.
 
-- **Where:** `devjail/` at the root of nixfiles: the launcher, the image
-  function, the Home Manager module and, later, a README. Later still a
-  repository of its own, taken back in as a flake input, as the nvim plugins
-  are.
-- **Flake outputs** (proposed; settled in step 4.2):
-  - `homeModules.devjail`: what every box's profile needs, nothing of ours.
-  - `lib.devjail.mkNixImage`: the image of a Home Manager configuration's
-    activation package and nix, grown from `nix-image.nix`. It takes the
-    configuration only, `mkNixImage { homeConfiguration }`, and the nix and
-    dockerTools from its `pkgs` (decided 2026-12-19): so the nix that runs
-    `activate` in the box, and the store database the image holds, always
-    come from the profile's own nixpkgs, and it needs no system of its own.
-    A `pkgs` argument would let a caller pass another nixpkgs, and with it
-    another nix than the profile carries. It can label the
-    image with the profile's user and home (`config.Labels`), for the launcher
-    to read instead of being told.
-  - `packages.x86_64-linux.devjail`: the launcher, as `writeShellApplication`
-    (which runs shellcheck at the build), with its tools on its `PATH` (jq,
-    git, `lsattr`); podman stays the host's own.
-  - nixfiles' own outputs use those:
-    `packages.x86_64-linux.nix-image-<profile>` for each profile a box runs:
-    `nix-image-container` in step 4.2, `nix-image-devjail-rust` in 4.3.
+- **Where:** `devjail/` at the root of nixfiles: `flake.nix`,
+  `nix-image.nix`, `home-module.nix`, `tests/`, later the launcher and a
+  README. Later still a repository of its own, taken back in as a flake input
+  by URL, as the nvim plugins are.
+- **A flake of its own** (2026-12-19): `devjail/flake.nix`, taken in by
+  nixfiles as `inputs.devjail.url = "path:./devjail"`, its nixpkgs and
+  home-manager following nixfiles' own. With Nix 2.35.1 such an input is
+  locked by its path only, without a hash, so an edit in the folder reaches
+  nixfiles without a re-lock (_tested_ 2026-12-19 on a toy flake). It fences
+  nothing in: the toy's sub-flake read `../outside.txt`, as its source is the
+  parent's, so the rule below stays a rule. What it gives: the outputs move
+  with the folder unchanged, and its inputs are its own and declared. No
+  `devjail/flake.lock` yet: its checks run through nixfiles' flake, on
+  nixfiles' pins. `nix flake check ./devjail` on its own would write one,
+  with pins of its own; it gets one when it's published.
+- **Its outputs** (built 2026-12-19 in step 4.2, but the launcher):
+  - `homeModules.devjail` (`home-module.nix`): what every box's profile
+    needs, nothing of ours. nix in `home.packages`, the same package the
+    image takes along, so `nix.sh` is in `~/.nix-profile/etc/profile.d`; and a
+    `.bash_profile` that reads `.bashrc`, unless Home Manager's own
+    `programs.bash` writes one. Boxes only: on a host with a single-user
+    install, nix-env would refuse a second nix in the same profile.
+  - `lib.mkNixImage` (`nix-image.nix`): the image of a Home Manager
+    configuration's activation package and nix, grown from the experiment's
+    `nix-image.nix`. It takes the configuration only,
+    `mkNixImage { homeConfiguration }`, and the nix and dockerTools from its
+    `pkgs` (decided 2026-12-19): so the nix that runs `activate` in the box,
+    and the store database the image holds, always come from the profile's
+    own nixpkgs, and it needs no system of its own. A `pkgs` argument would
+    let a caller pass another nixpkgs, and with it another nix than the
+    profile carries. Every profile's image is named `devjail-nix`, told apart
+    by its tag. Its labels carry what the launcher needs, read with
+    `podman image inspect` instead of being told: `devjail.user`,
+    `devjail.home`, `devjail.activation-package` and `devjail.nix` (the
+    store paths of the two, for `activate` and the `PATH` it needs).
+  - `checks.x86_64-linux` (`tests/checks.nix`), see Tests below.
+  - `packages.x86_64-linux.devjail` (step 4.4): the launcher, as
+    `writeShellApplication` (which runs shellcheck at the build), with its
+    tools on its `PATH` (jq, git, `lsattr`); podman stays the host's own.
+- **nixfiles' outputs** use those, without passing them on:
+  `packages.x86_64-linux.nix-image-<profile>` for each profile a box runs:
+  `nix-image-devjail-rust` in 4.3. `nix-image-container` is the container
+  profile with the module added through `extendModules`, for its image only:
+  that profile is work's, switched in its dev-container on the host's `/nix`,
+  where the module's nix would be a second one, so it stays as it is. Its
+  image is for trying the module. Its `checks.x86_64-linux` build those
+  images and run devjail's checks, as `devjail-<name>`.
+- **Tests:** two kinds, as a box needs podman, which nix's build sandbox
+  doesn't have.
+  - `nix flake check` from nixfiles' root, in nix's sandbox: devjail's checks
+    build a small configuration of their own with the module, and its image.
+    `devjail-home-module`: the generation's `.bash_profile` is the module's
+    and reads `.bashrc`, the profile has `nix.sh`, its nix is the one the
+    image labels, and with `programs.bash` the `.bash_profile` is Home
+    Manager's. `devjail-nix-image`: the stream script builds, and the image's
+    config has exactly the four labels, matching the configuration, and
+    files owned by root (uid and gid 0), which a box needs to own its store
+    ("To try" 8). nixfiles' `nix-image-container` builds the stream script of
+    our profile's image. Evaluated outside nix's daemon and checked against
+    the container image's outputs in the store (2026-12-19); the build is to
+    run on the host.
+  - `devjail/tests/image-test.sh <image installable> [command line…]` on the
+    host does with an image what the launcher will: evaluates its tag without
+    `--impure`, builds and loads it when podman lacks it, reads its labels,
+    and starts a box on it with the launcher's arguments so far. In the box it
+    checks that the box owns its store, that `activate` runs offline, that a
+    login shell finds the profile's nix, and runs each command line in such a
+    shell. It removes the box and its home volume, and keeps the image. In
+    step 4.4 it should start the box through the launcher, not through a copy
+    of its `podman run` arguments, so the two can't drift apart; the checks of
+    `try-git-mounts.sh` join it then.
+  - CI waits until the module is published. A NixOS VM test with podman in
+    it would run boxes under `nix flake check` too, but needs KVM and a base
+    image from dockerTools; worth it once the launcher's checks guard
+    something.
 - **Rules for the code in it:** nothing from the rest of nixfiles: no
   `lib/common.sh`, no `link`, no profile names, user names or paths of ours.
   What differs per user comes in as arguments, options or the settings in
