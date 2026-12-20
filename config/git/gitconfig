@@ -63,6 +63,12 @@
     cmd = nvim -d \"$LOCAL\" \"$MERGED\" \"$REMOTE\"
 [pull]
     rebase = true # use rebase strategy for git pull
+[safe]
+    # git finds no bare repository on its own: one planted in a checkout
+    # (HEAD, objects/ and refs/ in a folder, no .git) would run its config
+    # where git works in that folder. --git-dir or GIT_DIR still opens one.
+    # devjail/README.md, "To try" 9.
+    bareRepository = explicit
 [url "ssh://git@github.com/"]
     pushInsteadOf = https://github.com/
 [includeIf "gitdir:~/git/lely/**"]

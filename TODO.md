@@ -90,9 +90,10 @@ the first one not done. 4.1, the name, is done: `devjail` (decided 2026-12-19).
 (2026-12-19; its test: `devjail/tests/image-test.sh`). 4.3, the `devjail-rust`
 profile, is done (2026-12-20). 4.4, the launcher: a first, simple `devjail` is
 built and tried (2026-12-20); its leftovers are in `docs/devjail.md`, step 4.4.
-Next: 4.5, the fixes from the agent's review inside the box (its findings in the
-README's "To try" 9), the planted repository first, as it ran a command on the
-host. Then 4.6, which starts with the Rust project's `devcontainer.json` and
+4.5, the fixes from the agent's review inside the box (its findings in the
+README's "To try" 9), is built (2026-12-20); left: the canary through a real box
+after a switch, what the host serves the box, and the findings still proposed
+as put off (`docs/devjail.md`, step 4.5). Then 4.6, which starts with the Rust project's `devcontainer.json` and
 `rust-toolchain.toml`, as the project has nothing yet.
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we

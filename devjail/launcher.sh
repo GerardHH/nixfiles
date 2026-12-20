@@ -25,6 +25,16 @@
 #     refusePaths  - checkouts at or below these paths never get a box, e.g.
 #                    work's, which may not go to the box's agent. A leading ~
 #                    is the home directory.
+#     memoryLimit  - the box's memory, in podman's format ("16g"), with no
+#                    swap on top. Without it, the host's memory but
+#                    hostMemoryReserveGiB.
+#     hostMemoryReserveGiB - what a box leaves the host, without memoryLimit;
+#                    6 when it's missing.
+#
+# State:
+#   ${XDG_STATE_HOME:-~/.local/state}/devjail/checkouts lists every checkout
+#   that has had a box, one path a line, for host-shell.bash, which keeps the
+#   host's git from finding a repository a box planted there. Never pruned.
 #
 # Environment:
 #   DEVJAIL_NIX_IMAGE - overrides nixImage, to try another profile.
@@ -93,13 +103,39 @@ nix_image_installable="${DEVJAIL_NIX_IMAGE:-$(setting nixImage)}"
 default_base_image="$(setting defaultImage)"
 default_base_image="${default_base_image:-docker.io/library/ubuntu:24.04}"
 
+# A Rust build or rust-analyzer can take all of the host's memory; at the
+# limit the kernel kills in the box, not on the host. By default the box gets
+# all but a reserve for the host's desktop, browser and terminals, as a
+# build that runs out of memory fails, and a share such as half can be too
+# little. A fixed reserve, not a share, so it fits laptops of any size.
+# The reserve isn't kept free for the host: what the host takes beyond it
+# while the box is at its limit goes to swap, while the box itself gets none.
+memory_limit="$(setting memoryLimit)"
+if [[ -z ${memory_limit} ]]; then
+    host_memory_reserve_gib="$(setting hostMemoryReserveGiB)"
+    host_memory_reserve_gib="${host_memory_reserve_gib:-6}"
+    [[ ${host_memory_reserve_gib} =~ ^[0-9]+$ ]] ||
+        die "hostMemoryReserveGiB in ${settings_file} isn't a whole number of GiB: ${host_memory_reserve_gib}"
+    host_memory_kib="$(sed --quiet 's/^MemTotal: *\([0-9]*\) kB$/\1/p' /proc/meminfo)"
+    [[ -n ${host_memory_kib} ]] || die "can't read the host's memory from /proc/meminfo; set memoryLimit"
+    box_memory_kib="$((host_memory_kib - host_memory_reserve_gib * 1024 * 1024))"
+    # Under 2 GiB a box can't even run rust-analyzer: a reserve that big is a
+    # mistake to point out, not a box to start.
+    ((box_memory_kib >= 2 * 1024 * 1024)) ||
+        die "the host has $((host_memory_kib / 1024 / 1024)) GiB; a reserve of ${host_memory_reserve_gib} GiB leaves a box under 2 GiB. Set memoryLimit or a smaller hostMemoryReserveGiB"
+    memory_limit="${box_memory_kib}k"
+fi
+
 # --- The project ------------------------------------------------------------
 
 # The checkout's real path, so a symlink can't hide a refused folder behind
-# another name ("Project settings" in devjail/README.md).
-project_root="$(git rev-parse --show-toplevel 2>/dev/null)" ||
+# another name ("Project settings" in devjail/README.md). No bare repository
+# found by discovery: one a box planted would make its folder the project.
+project_root="$(git -c safe.bareRepository=explicit rev-parse --show-toplevel 2>/dev/null)" ||
     die "not in a git checkout; devjail runs a box per checkout"
 project_root="$(realpath "${project_root}")"
+# The list of checkouts below has one path a line.
+[[ ${project_root} != *$'\n'* ]] || die "the checkout's path has a newline in it, which devjail can't list"
 home_directory="$(realpath "${HOME}")"
 case "${project_root}" in
 / | "${home_directory}") die "won't mount ${project_root} into a box: run it in a project's checkout" ;;
@@ -151,10 +187,12 @@ if [[ -n ${hooks_path} ]]; then
     fi
 fi
 
-# .git/hooks and .git/commondir are mounted read-only, and a mount needs
-# something to land on. A commondir holding "." changes nothing for git on
-# the host (tested 2026-12-18); any other content points git elsewhere.
-mkdir --parents "${git_directory}/hooks"
+# .git/hooks, .git/info and .git/commondir are mounted read-only, and a mount
+# needs something to land on. A commondir holding "." changes nothing for git
+# on the host (tested 2026-12-18); any other content points git elsewhere.
+# info/ holds exclude, which could hide a planted file from git status, and
+# attributes and grafts, which change what a diff or the log shows.
+mkdir --parents "${git_directory}/hooks" "${git_directory}/info"
 commondir_file="${git_directory}/commondir"
 if [[ -e ${commondir_file} ]]; then
     [[ "$(cat "${commondir_file}")" == "." ]] ||
@@ -163,14 +201,63 @@ else
     printf '.\n' >"${commondir_file}"
 fi
 
-# A repository further down runs its own config when the host's git goes
-# there. Warned about, not refused: it may be a vendored one of mine.
-# `|| true`: head closing the pipe early ends find with SIGPIPE, which
-# pipefail would turn into an exit.
-nested_git="$(find "${project_root}" -path "${git_directory}" -prune -o -name .git -print 2>/dev/null | head --lines 5 || true)"
-if [[ -n ${nested_git} ]]; then
-    say "warning: .git further down, whose config the host's git would run there:"
-    printf '  %s\n' "${nested_git}" >&2
+# What a box may have left in the checkout for the host, warned about at a
+# start, at a join and when the last shell leaves, as the box can plant it at
+# any time. Warned about, not refused: either may be my own doing.
+# - A repository further down, whose config the host's git runs when it works
+#   there: a .git (folder or file) other than the checkout's own, or a bare
+#   layout (HEAD beside objects/ and refs/), which git finds without a .git.
+#   host-shell.bash keeps a host shell's git from finding either.
+# - Index entries marked skip-worktree or assume-unchanged: git status and
+#   git diff leave their changes out, so I'd review without them, and a
+#   switch of nixfiles builds them all the same. The marks live in the index,
+#   which the box writes when it stages. git ls-files on the host runs
+#   nothing, as the checkout's config is immutable.
+warn_about_checkout() {
+    local found_path planted_repositories=() hidden_entries
+    # find prints each .git, and the folder of each file named HEAD, which
+    # the loop checks for objects/ and refs/ beside it: find's own -execdir
+    # refuses a PATH with a relative entry, and its error would go unseen. The
+    # first five are enough to go and look.
+    while IFS= read -r found_path; do
+        case "${found_path}" in
+        "git "*) planted_repositories+=("${found_path#git }") ;;
+        "head "*)
+            found_path="${found_path#head }"
+            if [[ -d ${found_path}/objects && -d ${found_path}/refs ]]; then
+                planted_repositories+=("${found_path}")
+            fi
+            ;;
+        *) ;;
+        esac
+        ((${#planted_repositories[@]} < 5)) || break
+    done < <(find "${project_root}" -path "${git_directory}" -prune \
+        -o -name .git -printf 'git %p\n' -prune \
+        -o -type f -name HEAD -printf 'head %h\n' 2>/dev/null)
+    if ((${#planted_repositories[@]} > 0)); then
+        say "warning: repositories further down, whose config the host's git runs there:"
+        printf '  %s\n' "${planted_repositories[@]}" >&2
+    fi
+    # `|| true`: head closing the pipe early ends grep with SIGPIPE, and grep
+    # finding nothing exits 1, either of which pipefail would turn into an
+    # exit.
+    hidden_entries="$(git -C "${project_root}" ls-files -v 2>/dev/null | grep '^[a-zS] ' | head --lines 5 || true)"
+    if [[ -n ${hidden_entries} ]]; then
+        say "warning: files whose changes git status and git diff leave out (skip-worktree S, assume-unchanged lowercase):"
+        # One line each: the entries come as one string of several lines.
+        local hidden_entry_lines
+        mapfile -t hidden_entry_lines <<<"${hidden_entries}"
+        printf '  %s\n' "${hidden_entry_lines[@]}" >&2
+        say "  list them all with: git ls-files -v | grep '^[a-zS] '"
+    fi
+}
+warn_about_checkout
+
+# Listed before any box sees the checkout, for host-shell.bash.
+checkouts_file="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/checkouts"
+mkdir --parents "${checkouts_file%/*}"
+if ! grep --quiet --fixed-strings --line-regexp -- "${project_root}" "${checkouts_file}" 2>/dev/null; then
+    printf '%s\n' "${project_root}" >>"${checkouts_file}"
 fi
 
 # --- The box ------------------------------------------------------------------
@@ -211,6 +298,7 @@ open_shell() {
     if [[ ${shells_left} == 0 ]]; then
         say "last shell out; stopping ${box_name}"
         podman stop --time 2 "${box_name}" >/dev/null 2>&1 || true
+        warn_about_checkout
     fi
     return "${shell_status}"
 }
@@ -293,6 +381,10 @@ say "starting ${box_name} on ${base_image}"
 # base image has at that path into a new volume, and Ubuntu's image has its
 # skeleton files in /home/ubuntu, whose .bashrc then blocks activate (it won't
 # overwrite a file it doesn't own). -v, as that's where podman documents it.
+# The memory limit with swap the same, so no swap on top; pids at podman's own
+# default, set here so it doesn't depend on containers.conf. --no-hosts leaves
+# the host's name out of /etc/hosts, and host.containers.internal with it: the
+# host's addresses still answer, until the proxy (step 6).
 podman run \
     --detach \
     --rm \
@@ -302,11 +394,16 @@ podman run \
     --user "$(id --user):$(id --group)" \
     --cap-drop all \
     --security-opt no-new-privileges \
+    --memory "${memory_limit}" \
+    --memory-swap "${memory_limit}" \
+    --pids-limit 2048 \
+    --no-hosts \
     --mount "type=image,source=${nix_image},destination=/nix,subpath=/nix,rw=true" \
     --volume "${home_volume}:${box_home}:nocopy" \
     --mount "type=bind,source=${project_root},target=${project_root}" \
     --mount "type=bind,source=${git_directory},target=${git_directory}" \
     --mount "type=bind,source=${git_directory}/hooks,target=${git_directory}/hooks,readonly=true" \
+    --mount "type=bind,source=${git_directory}/info,target=${git_directory}/info,readonly=true" \
     --mount "type=bind,source=${commondir_file},target=${commondir_file},readonly=true" \
     --env "USER=${box_user}" \
     --env "HOME=${box_home}" \
@@ -354,7 +451,7 @@ box_uid="$(in_box 'id --user')"
 store_owner="$(in_box 'stat --format "%u" /nix/store /nix/var/nix/db/db.sqlite | sort --unique | tr "\n" " "')"
 [[ ${store_owner} == "${box_uid} " ]] ||
     self_check_failures+=("the box's user (uid ${box_uid}) doesn't own /nix/store and its database (owners ${store_owner})")
-for protected_path in "${git_config}" "${git_directory}/hooks" "${commondir_file}"; do
+for protected_path in "${git_config}" "${git_directory}/hooks" "${git_directory}/info" "${commondir_file}"; do
     if in_box 'test -w "$1"' "${protected_path}"; then
         self_check_failures+=("${protected_path} is writable in the box")
     fi

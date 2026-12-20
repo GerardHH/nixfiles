@@ -108,24 +108,30 @@ already.
       the launcher instead of its own copy of the `podman run` arguments.
    5. **The fixes from the review inside the box** ("To try" 9 in
       [`devjail/README.md`](../devjail/README.md#to-try); next, decided
-      2026-12-20). Its one finding that reaches the host comes first; then the
-      small ones; then the rest of the list, each decided or put off. Done
-      when the canary no longer fires on the host, with a nested repository
-      and with a bare one.
-      - **Planted repositories** (_tested_: a nested repository's
-        `core.fsmonitor` ran on the host at `git status`, and the prompt runs
-        that at every `cd`). Proposed: `safe.bareRepository = explicit` in
-        `config/git/gitconfig`, for the bare layout; the launcher's scan for
-        `.git` folders at a join and at the last shell's exit too, not only at
-        a start. To decide: the window while the box runs, which neither
-        closes; e.g. the host's prompt leaving git out inside mounted
-        projects, or the rule "on the host, git only at the checkout's root"
-        made to hold.
-      - **`.git/info` read-only**, a mount like `hooks`, so a planted file
-        can't be hidden from my review through `info/exclude`.
-      - **A memory limit** (`--memory`, with `--memory-swap` the same, and
-        `--pids-limit`): a Rust build or rust-analyzer can take the host's
-        memory.
+      2026-12-20). Done when the canary no longer fires on the host, with a
+      nested repository and with a bare one. Built (2026-12-20), what each
+      finding got in the README: the host shell's guard
+      (`devjail/host-shell.bash`, sourced from `config/bashrc`) for the
+      window while the box runs, `safe.bareRepository = explicit` in
+      `config/git/gitconfig`, the launcher's scan for both layouts and for
+      index marks at a start, a join and the last shell's exit, `.git/info`
+      read-only, the memory and pids limits, `--no-hosts`. The canary is
+      _tested_ against the host's git and prompt, without a box, and the
+      guard and the scan have a flake check, `devjail-host-shell`
+      ("Tests" in [The module](../devjail/README.md#the-module)). Left:
+      - **The canary through a box**, after a switch: in a throwaway
+        checkout, plant both layouts from the box, then `cd` into each in a
+        new host pane; it must stay quiet, and the launcher warn at the last
+        shell's exit. Also: the self-check passes with `.git/info` read-only,
+        and `/sys/fs/cgroup/memory.max` in the box shows the limit. By hand
+        for now; later the launcher's test on the host (wished in "Tests").
+      - **A tripwire** (proposed 2026-12-20, undecided): at each prompt the
+        guard knows the current folder and its checkout; it could also check
+        each folder between them and warn when one holds a `.git` or a bare
+        layout, which is exactly what git would have found. Instead of a watcher
+        process on the host: inotify needs a watch per folder, and misses
+        what's made in a new folder before its watch is added; fanotify
+        watches a whole mount without that gap, but needs root.
       - **What the host serves the box:** the list from `ss --tcp --udp
         --listening --numeric --processes` on the host, as all but loopback
         is open through `host.containers.internal`. Whether pasta's options
@@ -133,7 +139,7 @@ already.
       - **The rest, proposed as accepted or put off:** `rm -rf .git` (loses
         unpushed commits and the index, reaches nothing outside); what the
         home volume keeps (stays in the box); the token inside (Open 2); user
-        namespaces (step 5); the LAN (step 6); `--no-hosts`, free to add.
+        namespaces (step 5); the LAN (step 6); no CPU limit.
    6. **The Rust project, cargo and rustup.** The project has nothing yet
       (2026-12-20): first its `.devcontainer/devcontainer.json`, an `image:`
       only, a pinned MCR Rust image; and a `rust-toolchain.toml` with

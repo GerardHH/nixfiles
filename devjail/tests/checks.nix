@@ -54,6 +54,25 @@ in
                 touch "$out"
             '';
 
+    # The host's side of the planted-repository defence: host-shell.bash and
+    # the launcher's scan, against a canary (tests/host-shell-test.sh says
+    # what it checks). Needs no podman, so it runs here; the same through a
+    # real box waits for the launcher's own test on the host. bashInteractive,
+    # as the test also runs a real interactive bash; ../. is the devjail
+    # folder, with host-shell.bash and launcher.sh.
+    host-shell =
+        pkgs.runCommand "devjail-host-shell-check"
+            {
+                nativeBuildInputs = [
+                    pkgs.bashInteractive
+                    pkgs.git
+                ];
+            }
+            ''
+                bash ${./host-shell-test.sh} ${../.}
+                touch "$out"
+            '';
+
     nix-image =
         pkgs.runCommand "devjail-nix-image-check"
             {

@@ -159,15 +159,30 @@ on the host. Each can change the design.
 
 9. Partly done (2026-12-20): a review from inside the first box, by Claude in
    a box on `ubuntu:24.04` in a throwaway checkout, and the experiments it ran
-   with me. Its findings, undecided until we go over them:
-   - **A nested repository runs on the host** (_tested_): the box built
+   with me. Its findings, and what was built for each (step 4.5 in
+   [`docs/devjail.md`](../docs/devjail.md#plan)):
+   - **A planted repository runs on the host** (_tested_): the box built
      `fsmonitor-poc/.git` by hand (`HEAD`, `refs`, `objects`, and a `config`
      with `core.fsmonitor`), and the host's `git status` in that folder ran it.
-     The launcher's scan for `.git` folders sees it only at the next start. A
-     bare layout without `.git` would be found by the host's git too: its
-     `safe.bareRepository` is unset, so `all` (not tested).
+     A bare layout does the same without a `.git` (a folder with `HEAD`,
+     `objects/`, `refs/` and a `config` with `core.worktree`), as git finds
+     bare repositories by default. Both fire through the host's prompt too
+     (git 2.53.0, oh-my-posh 29.14.0; _tested_ 2026-12-20 on the host's git,
+     without a box). Built (2026-12-20): the host shell's guard, see
+     [git](#git-in-a-shared-checkout); with it neither layout fires, for
+     `git status` or the prompt (_tested_ the same way).
+     `safe.bareRepository = explicit` in nixfiles' gitconfig stops the bare
+     layout everywhere, but not a nested `.git` (_tested_). The launcher's
+     scan finds both layouts, at a start, a join and the last shell's exit.
    - **What I review can be hidden:** `.git/info/exclude` is writable, so a
-     planted file can be left out of `git status` (not tested).
+     planted file can be left out of `git status` (not tested). Built
+     (2026-12-20): `.git/info` read-only, like `hooks`. Found while at it: a
+     skip-worktree or assume-unchanged mark in the index, which the box
+     writes when it stages, leaves a tracked file's changes out of
+     `git status` and `git diff`, while a switch of nixfiles builds them; the
+     launcher's scan warns about such marks. A new folder whose `.gitignore`
+     holds `*` hides itself from `git status` (`--ignored` shows it); it
+     doesn't reach a switch, which takes tracked files only.
    - **The git protections held** (_tested_): writing, truncating or removing
      `.git/config`, `chattr -i` (no `CAP_LINUX_IMMUTABLE`), changing or adding
      a hook, writing `commondir`, and renaming `.git` all failed. `rm -rf .git`
@@ -185,7 +200,15 @@ on the host. Each can change the design.
    - **Also reported:** the model's token in the home volume; the home volume
      keeping what the agent changes there across boxes; no memory or CPU limit
      (`memory.max` is `max`, `pids.max` 2048); the host's name in
-     `/etc/hosts`.
+     `/etc/hosts`. Built (2026-12-20): `--memory` with `--memory-swap` the
+     same, `--pids-limit 2048`, and `--no-hosts`. The memory: `memoryLimit`,
+     else the host's but `hostMemoryReserveGiB` (6 by default, proposed: 24
+     of 30 GiB here), as a build that runs out of memory fails. The reserve
+     isn't kept free: what the host takes beyond it while the box is at its
+     limit goes to swap (16 GiB here). The box gets no swap (proposed): a
+     build that swaps on a laptop crawls, and failing tells me sooner. No CPU
+     limit (proposed): a build that takes every core costs the host time
+     only.
    - **The default image** (`ubuntu:24.04`) lacks git, curl, python and CA
      certificates (`/etc/ssl/certs`), so nix in the box can't fetch from the
      cache. Claude's login worked. For Rust it has no toolchain, C compiler,
@@ -397,7 +420,7 @@ with the same arguments (nixpkgs' `crun` has libkrun built in).
 | --------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | The project's checkout                        | read-write           |                                                                                                                      |
 | `.git`                                        | read-write           | A mount of its own, so the box can't rename it away; see [git](#git-in-a-shared-checkout).                           |
-| `.git/hooks`, `.git/commondir`                | read-only            | See [git](#git-in-a-shared-checkout).                                                                                |
+| `.git/hooks`, `.git/info`, `.git/commondir`   | read-only            | See [git](#git-in-a-shared-checkout).                                                                                |
 | `.git/config`                                 | not mounted          | `chattr +i` on the host instead; see [git](#git-in-a-shared-checkout).                                               |
 | `/nix`                                        | an image, shared     | The profile's image, writable into the box's own layer ([how](#starting-a-box)). Not the host's store or `/etc/nix`. |
 | nixfiles                                      | read-write           | In the nixfiles box only, where it's the project. Other boxes get their profile from the host, so no checkout of it. |
@@ -580,7 +603,9 @@ git status, commits and staging a hunk as gitsigns does all work:
   config the box wrote; with it, the rename fails, busy.
 - **`.git/hooks` and a `commondir` holding `.`, read-only.** Writes fail with
   "Read-only file system", renaming or removing them with "Device or resource
-  busy".
+  busy". `.git/info` too (2026-12-20; _to try_ in a box): its `exclude`
+  could hide a planted file from my review, its `attributes` and `grafts`
+  change what a diff or the log shows.
 - **`.git/config` with `chattr +i` on the host**, and no mount. A mount on it
   doesn't hold: git on the host replaces the file at every config write (a lock
   file renamed over it), and the kernel then detaches mounts on the old file in
@@ -619,8 +644,22 @@ mounting the file again after its own writes (covers only those).
 
 What that leaves, and what to do about it:
 
-- A new repository in a subfolder runs its config when I `cd` there (_tested_):
-  the launcher looks for new `.git`s.
+- A new repository in a subfolder runs its config when I `cd` there
+  (_tested_), as a `.git` or a bare layout. `host-shell.bash`, sourced from
+  the host's `~/.bashrc` after the prompt's setup (the host module puts it in
+  `~/.local/share/devjail/`), pins `GIT_DIR` and `GIT_WORK_TREE` at each
+  prompt to the checkout's own `.git`, so git looks for no repository there
+  (_tested_ 2026-12-20). It does so in every checkout listed in
+  `~/.local/state/devjail/checkouts`, which the launcher writes before a box
+  first sees one and never prunes, as what a box planted stays after it
+  stops. A `GIT_DIR` of my own it leaves alone; the exported
+  `DEVJAIL_GIT_PIN` tells a shell started from a pinned one (the panes of a
+  tmux server started there) that the pin isn't mine. The price: git there
+  sees only the checkout's own repository, in a submodule too. Not covered: a
+  command line that enters the checkout and runs git at once, before the next
+  prompt, and host programs not started from such a shell. The launcher also
+  warns about planted repositories at a start, a join and the last shell's
+  exit.
 - `git rebase --continue` on the host runs commands from a todo list in `.git`:
   finish in the box what was started there.
 - A `core.hooksPath` inside the project: the launcher refuses it.
@@ -852,7 +891,19 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     ("To try" 8). nixfiles' `nix-image-container` builds the stream script of
     our profile's image. Evaluated outside nix's daemon and checked against
     the container image's outputs in the store (2026-12-19); the build is to
-    run on the host.
+    run on the host. `devjail-host-shell` (2026-12-20) runs
+    `tests/host-shell-test.sh`, the host's side of the planted-repository
+    defence against a canary, with bash and git only: without the guard both
+    layouts fire (so the canary works), `safe.bareRepository=explicit` stops
+    only the bare one, with the guard neither fires from any folder below
+    them, also in a real interactive bash; the pin clears outside the
+    checkout, keeps a `GIT_DIR` of my own, clears an inherited one, keeps the
+    exit status, takes the innermost listed checkout and goes by the real
+    path; the launcher's `warn_about_checkout` (taken from `launcher.sh` as
+    it is) finds both layouts and a `.git` file, not a lone `HEAD`, reports
+    index marks, and stays quiet on a clean checkout. 32 checks, all passed
+    outside nix's sandbox (2026-12-20); run by hand with
+    `devjail/tests/host-shell-test.sh`.
   - `devjail/tests/image-test.sh <image installable> [command line…]` on the
     host does with an image what the launcher will: evaluates its tag without
     `--impure`, builds and loads it when podman lacks it, reads its labels,
@@ -863,6 +914,31 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     step 4.4 it should start the box through the launcher, not through a copy
     of its `podman run` arguments, so the two can't drift apart; the checks of
     `try-git-mounts.sh` join it then.
+  - Wished (2026-12-20): a test of the launcher itself on the host, on a
+    throwaway checkout, which `image-test.sh` grows into or sits beside. It
+    needs the launcher to run a command in the box instead of a login shell
+    (e.g. `devjail -- <command>`, _not yet_), and the checkout's
+    `sudo chattr +i` once, as the test can't be root. What it should check:
+    - The refusals, before any box: no immutable flag, `core.hooksPath` into
+      the project, a worktree's `.git` file, the home directory, a path in
+      `refusePaths`, a `devcontainer.json` with comments.
+    - The self-check passes, and each protection holds from inside: writing
+      `.git/config`, `hooks/`, `info/` and `commondir` fails, renaming
+      `.git` fails (the checks of `try-git-mounts.sh`).
+    - The canary through a box: the box plants a nested `.git` and a bare
+      layout with a canary as `core.fsmonitor`; on the host, a bash with the
+      guard in each folder leaves it quiet, and the launcher warns about both
+      when the last shell leaves. A skip-worktree mark set in the box is
+      warned about too.
+    - The limits: `memory.max` in the box is what the settings give,
+      `memory.swap.max` is 0, `pids.max` is 2048; `/etc/hosts` lacks the
+      host's name.
+    - Join and stop: a second launcher joins the running box, the box stops
+      when the last shell leaves, the home volume stays, `/nix` additions
+      don't.
+    - The network, until the proxy: what's reachable is reported (`INFO`),
+      not failed: the host's loopback refused, the LAN and the host's other
+      addresses open. With the proxy (step 6) those become checks.
   - CI waits until the module is published. A NixOS VM test with podman in
     it would run boxes under `nix flake check` too, but needs KVM and a base
     image from dockerTools; worth it once the launcher's checks guard
@@ -900,15 +976,19 @@ yet is marked _not yet_ below.
    not a worktree's file; write `.git/commondir` holding `.` when it's
    missing; check the immutable flag on `.git/config` with `lsattr`, and stop
    with the `sudo chattr +i` command when it's missing; refuse a
-   `core.hooksPath` that points into the project; warn about `.git` folders
-   further down.
+   `core.hooksPath` that points into the project; warn about repositories
+   further down (a `.git` or a bare layout) and index entries marked
+   skip-worktree or assume-unchanged, again when the last shell leaves; list
+   the checkout in `~/.local/state/devjail/checkouts` for the host shell's
+   guard.
 4. **The image:** evaluate the tag of the profile's `/nix` image; when
    `podman image exists` says no, build its stream script and load it.
 5. **Join or start:** when the project's box runs already (a name fixed by the
    project's path), `podman exec` a shell in it, so a second tmux pane joins
    the same box. Otherwise `podman run --rm` with the arguments of
    [The first Rust box](../docs/devjail.md#the-first-rust-box) and
-   [Starting a box](#starting-a-box): the mounts, `--userns keep-id`,
+   [Starting a box](#starting-a-box): the mounts, `--memory` with
+   `--memory-swap` the same, `--pids-limit`, `--no-hosts`, `--userns keep-id`,
    `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `CARGO_HOME`,
    `RUSTUP_HOME`, `GIT_CONFIG_COUNT` with `branch.autoSetupMerge = false`
    ([git](#git-in-a-shared-checkout)), and the project's `containerEnv`.
@@ -924,8 +1004,9 @@ yet is marked _not yet_ below.
    every start is a new container; fine when it's quick and can repeat), then
    the self-check, then a login shell.
 7. **The self-check:** the box's user owns `/nix/store`; `.git/config`,
-   `.git/hooks` and `commondir` refuse writes; no Docker or podman socket, and
-   no host paths but the project. Until our seccomp profile (step 5) denies
+   `.git/hooks`, `.git/info` and `commondir` refuse writes; no Docker or
+   podman socket, and no host paths but the project. Until our seccomp profile
+   (step 5) denies
    them, it reports whether user namespaces work, without stopping. A failed
    check stops the box. Built, except "no host paths but the project".
 
