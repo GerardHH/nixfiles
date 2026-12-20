@@ -614,15 +614,23 @@ git status, commits and staging a hunk as gitsigns does all work:
   holds for every writer: the box's writes fail with "Operation not permitted",
   and so does the host's own `git config`, loudly and without a lock file left
   behind. It works on tmpfs too.
-  - `sudo chattr +i .git/config` once per project. The launcher checks the flag
-    at each start (`lsattr`, no sudo) and stops with that command when it's
-    missing.
-  - A deliberate change: `sudo chattr -i`, the change, `sudo chattr +i`. The
-    change replaces the file, so the flag goes on after it; the box sees the
-    change at once and is refused again after.
+  - `devjail lock` once per project, which runs `sudo chattr +i` on it. The
+    launcher checks the flag at each start (`lsattr`, no sudo) and stops with
+    that command when it's missing. It never sets the flag by itself, so
+    root is asked for only when I ask for a lock (2026-12-20).
+  - A deliberate change: `devjail unlock`, the change, `devjail lock`. The
+    change replaces the file, so the flag goes on after it. `unlock` is
+    refused while the checkout's box runs, and the launcher starts no box
+    until the next `lock`, so no box ever runs with the config writable.
   - Host commands that write the config fail now: `git remote add`,
-    `git push -u`, lazygit setting an upstream. Removing the checkout takes
-    `chattr -i` first.
+    `git push -u`, lazygit setting an upstream. `rm -rf` of the checkout
+    fails on it too (seen 2026-12-20): `devjail remove <folder>` shows what
+    would be lost (changes not committed, commits on no remote, the home
+    volume), asks, then takes the flag off and removes the box's home volume,
+    the folder, and its line in the checkouts list. It takes a half-removed
+    checkout as well, and never the current folder by default. Tried with
+    stand-ins for `sudo`, `chattr`, `lsattr` and `podman`; _to try_ for
+    real.
 - **No upstreams** (to see how it feels), as they're the config writes of daily
   work: the first push of a new branch, a branch checked out from the remote.
   The popup, or a host shell until then, pushes with `-c push.default=current`,
@@ -917,11 +925,18 @@ folder of its own, and nixfiles uses it only the way a stranger would.
   - Wished (2026-12-20): a test of the launcher itself on the host, on a
     throwaway checkout, which `image-test.sh` grows into or sits beside. It
     needs the launcher to run a command in the box instead of a login shell
-    (e.g. `devjail -- <command>`, _not yet_), and the checkout's
-    `sudo chattr +i` once, as the test can't be root. What it should check:
+    (e.g. `devjail -- <command>`, _not yet_), and a `devjail lock` of its
+    checkout, which asks for sudo, as the test can't be root itself; at the
+    end, `devjail remove`, which needs an answer from the terminal. What it
+    should check:
     - The refusals, before any box: no immutable flag, `core.hooksPath` into
       the project, a worktree's `.git` file, the home directory, a path in
       `refusePaths`, a `devcontainer.json` with comments.
+    - The subcommands: `unlock` refused while the box runs, no start after
+      `unlock` until `lock`, `remove` refused while the box runs and gone
+      without a trace after (folder, volume, list entry). Their flow without
+      root or podman could be a flake check with stand-ins for `sudo`,
+      `chattr`, `lsattr` and `podman`, as tried by hand on 2026-12-20.
     - The self-check passes, and each protection holds from inside: writing
       `.git/config`, `hooks/`, `info/` and `commondir` fails, renaming
       `.git` fails (the checks of `try-git-mounts.sh`).
@@ -975,7 +990,7 @@ yet is marked _not yet_ below.
 3. **Check git** (see [git](#git-in-a-shared-checkout)): `.git` is a folder,
    not a worktree's file; write `.git/commondir` holding `.` when it's
    missing; check the immutable flag on `.git/config` with `lsattr`, and stop
-   with the `sudo chattr +i` command when it's missing; refuse a
+   with the `devjail lock` command when it's missing; refuse a
    `core.hooksPath` that points into the project; warn about repositories
    further down (a `.git` or a bare layout) and index entries marked
    skip-worktree or assume-unchanged, again when the last shell leaves; list

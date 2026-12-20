@@ -195,7 +195,8 @@ asking (below).
   confirmed copy can wait.
 - **Its arguments:** every capability dropped, `no-new-privileges`,
   `--userns=keep-id`; the checkout read-write, `.git` as a mount of its own,
-  `.git/hooks` and `commondir` read-only, and `chattr +i` on `.git/config` (see
+  `.git/hooks`, `.git/info` and `commondir` read-only, and `.git/config`
+  immutable through `devjail lock` (see
   [git](../devjail/README.md#git-in-a-shared-checkout)); a home volume per
   project, for agent state, bash history and cargo's cache. No nixfiles, no
   `/etc/nix`, no daemon socket. podman's own seccomp profile until step 5.

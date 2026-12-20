@@ -8,12 +8,31 @@
 #
 # Usage:
 #   devjail [--help]
+#   devjail lock [checkout]
+#   devjail unlock [checkout]
+#   devjail remove <checkout>
 #
 #   Run it on the host, in a git checkout. The checkout is mounted at the same
 #   path in the box, and the shell starts in the current directory. A second
 #   devjail in the same checkout (another tmux pane) joins the same box. The
 #   box stops when its last devjail shell exits; what it added to /nix goes
 #   with it, its home volume stays.
+#
+#   lock: makes the checkout's .git/config immutable (sudo chattr +i), which
+#   devjail needs before it starts a box there. The checkout is the one around
+#   the current directory, or the folder given.
+#
+#   unlock: takes the flag off again (sudo chattr -i), for a change of my own
+#   to the config, such as `git remote add`. Refused while the checkout's box
+#   runs, as the box could then write the config too; devjail starts no box
+#   there until the next lock.
+#
+#   remove: deletes a checkout that has had a box, after showing what it
+#   holds and asking: takes the flag off, removes the box's home volume, the
+#   checkout's line in the checkouts list (see State), and the folder. The
+#   folder is always named, never taken from the current directory; one that
+#   is half removed already (only its immutable .git/config left) works too.
+#   Refused while the checkout's box runs.
 #
 # Settings:
 #   ~/.config/devjail/settings.json (or under $XDG_CONFIG_HOME), as the host's
@@ -34,7 +53,8 @@
 # State:
 #   ${XDG_STATE_HOME:-~/.local/state}/devjail/checkouts lists every checkout
 #   that has had a box, one path a line, for host-shell.bash, which keeps the
-#   host's git from finding a repository a box planted there. Never pruned.
+#   host's git from finding a repository a box planted there. Pruned only by
+#   devjail remove, as what a box planted stays while the folder does.
 #
 # Environment:
 #   DEVJAIL_NIX_IMAGE - overrides nixImage, to try another profile.
@@ -52,18 +72,6 @@ usage() {
     sed --quiet '/^# Usage:/,/^# Settings:/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
 }
 
-case "${1:-}" in
-"") ;;
---help | -h)
-    usage
-    exit 0
-    ;;
-*)
-    usage >&2
-    exit 2
-    ;;
-esac
-
 # Progress for me, on stderr, so it never mixes with what the shell prints.
 say() {
     printf 'devjail: %s\n' "$1" >&2
@@ -73,6 +81,189 @@ die() {
     say "$1"
     exit 1
 }
+
+# --- Shared by the start and the subcommands --------------------------------
+
+checkouts_file="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/checkouts"
+
+# Sets box_name and home_volume for a checkout's real path: fixed by the
+# path, so a second pane finds the same box, and remove the same volume. The
+# folder's name to read, a hash of the full path to tell apart two checkouts
+# of the same name. printf, not basename: tr would turn basename's newline
+# into a dash too.
+name_box() {
+    local checkout_root="$1"
+    local project_name path_hash
+    project_name="$(printf '%s' "${checkout_root##*/}" | tr --complement 'a-zA-Z0-9_.-' '-')"
+    path_hash="$(printf '%s' "${checkout_root}" | sha256sum | cut --characters 1-8)"
+    box_name="devjail-${project_name}-${path_hash}"
+    home_volume="${box_name}-home"
+}
+
+box_is_running() {
+    [[ "$(podman container inspect --format '{{.State.Running}}' "${box_name}" 2>/dev/null || true)" == true ]]
+}
+
+# Copies stdin to stderr, each line indented under the say line before it.
+indent_lines() {
+    local input_line
+    while IFS= read -r input_line; do
+        printf '    %s\n' "${input_line}" >&2
+    done
+}
+
+# True when the file has the immutable flag. lsattr needs no root.
+is_immutable() {
+    local file_path="$1"
+    local file_attributes
+    file_attributes="$(lsattr "${file_path}" 2>/dev/null)" ||
+        die "can't read the attributes of ${file_path} (lsattr)"
+    file_attributes="${file_attributes%% *}"
+    [[ ${file_attributes} == *i* ]]
+}
+
+# Runs chattr as root. chattr by its path: sudo's secure_path wouldn't find
+# the one on devjail's PATH, and the host's may not be there.
+chattr_as_root() {
+    command -v sudo >/dev/null || die "sudo is missing; changing the immutable flag needs root"
+    sudo "$(command -v chattr)" "$@"
+}
+
+# The checkout lock and unlock work on: the folder given, else the checkout
+# around the current directory, by its real path either way.
+# safe.bareRepository: a bare layout a box planted can't pass for the
+# checkout.
+resolve_checkout() {
+    local given_folder="${1:-}"
+    local checkout_root
+    if [[ -n ${given_folder} ]]; then
+        checkout_root="$(realpath "${given_folder}")" || die "no such folder: ${given_folder}"
+    else
+        checkout_root="$(git -c safe.bareRepository=explicit rev-parse --show-toplevel 2>/dev/null)" ||
+            die "not in a git checkout; name the checkout's folder"
+        checkout_root="$(realpath "${checkout_root}")"
+    fi
+    [[ -d ${checkout_root}/.git && ! -L ${checkout_root}/.git ]] ||
+        die "${checkout_root}/.git isn't a folder: not a checkout devjail could have used"
+    printf '%s\n' "${checkout_root}"
+}
+
+lock_checkout() {
+    local checkout_root git_config
+    checkout_root="$(resolve_checkout "${1:-}")"
+    git_config="${checkout_root}/.git/config"
+    [[ -f ${git_config} && ! -L ${git_config} ]] || die "${git_config} isn't a file"
+    if is_immutable "${git_config}"; then
+        say "${git_config} is immutable already"
+        return 0
+    fi
+    say "making ${git_config} immutable (sudo chattr +i)"
+    chattr_as_root +i "${git_config}"
+    is_immutable "${git_config}" || die "chattr ran, but ${git_config} isn't immutable"
+    say "locked; host commands that write this config now fail until devjail unlock"
+}
+
+unlock_checkout() {
+    local checkout_root git_config
+    checkout_root="$(resolve_checkout "${1:-}")"
+    git_config="${checkout_root}/.git/config"
+    if ! is_immutable "${git_config}"; then
+        say "${git_config} isn't immutable; nothing to unlock"
+        return 0
+    fi
+    command -v podman >/dev/null || die "podman is missing; devjail needs it to see that no box runs"
+    name_box "${checkout_root}"
+    if box_is_running; then
+        die "${box_name} runs: leave its shells first, as the box could write the config while it's unlocked"
+    fi
+    say "taking the immutable flag off ${git_config} (sudo chattr -i)"
+    chattr_as_root -i "${git_config}"
+    say "unlocked; devjail starts no box here until: devjail lock ${checkout_root}"
+}
+
+remove_checkout() {
+    local given_folder="${1:-}"
+    [[ -n ${given_folder} ]] || die "devjail remove needs the checkout's folder, never the current one by default"
+    local checkout_root git_config home_directory
+    checkout_root="$(resolve_checkout "${given_folder}")"
+    git_config="${checkout_root}/.git/config"
+    home_directory="$(realpath "${HOME}")"
+    case "${checkout_root}" in
+    / | "${home_directory}") die "won't remove ${checkout_root}" ;;
+    *) ;;
+    esac
+    command -v podman >/dev/null || die "podman is missing; devjail needs it to remove the box's volume"
+    name_box "${checkout_root}"
+    if box_is_running; then
+        die "${box_name} runs: leave its shells first"
+    fi
+
+    # What would be lost, from git where the checkout still works: changes not
+    # committed, and commits on no remote. git -C at the root finds the
+    # checkout's own .git, whose config the box couldn't write.
+    say "about to remove ${checkout_root} ($(du --summarize --human-readable "${checkout_root}" 2>/dev/null | cut --fields 1))"
+    local uncommitted_changes unpushed_commits
+    uncommitted_changes="$(git -C "${checkout_root}" status --short 2>/dev/null | head --lines 10 || true)"
+    unpushed_commits="$(git -C "${checkout_root}" log --branches --not --remotes --oneline 2>/dev/null | head --lines 10 || true)"
+    if [[ -n ${uncommitted_changes} ]]; then
+        say "  changes not committed (the first ten):"
+        indent_lines <<<"${uncommitted_changes}"
+    fi
+    if [[ -n ${unpushed_commits} ]]; then
+        say "  commits on no remote (the first ten):"
+        indent_lines <<<"${unpushed_commits}"
+    fi
+    local volume_exists=false
+    if podman volume exists "${home_volume}"; then
+        volume_exists=true
+        say "  and the box's home volume ${home_volume} (agent state, history, caches)"
+    fi
+    local answer=""
+    # Without a terminal to answer from, read fails and nothing is removed.
+    read -r -p "Remove all of that? [y/N] " answer </dev/tty || true
+    [[ ${answer} == [yY] ]] || die "nothing removed"
+
+    if [[ -f ${git_config} ]] && is_immutable "${git_config}"; then
+        say "taking the immutable flag off ${git_config} (sudo chattr -i)"
+        chattr_as_root -i "${git_config}"
+    fi
+    if [[ ${volume_exists} == true ]]; then
+        podman volume rm "${home_volume}" >/dev/null || die "removing ${home_volume} failed; the checkout is still there"
+    fi
+    rm --recursive --force -- "${checkout_root}"
+    [[ ! -e ${checkout_root} ]] || die "${checkout_root} is still there, in part"
+    # Off the list last, once the folder and what a box planted in it are gone.
+    if [[ -f ${checkouts_file} ]]; then
+        local remaining_checkouts
+        remaining_checkouts="$(grep --invert-match --fixed-strings --line-regexp -- "${checkout_root}" "${checkouts_file}" || true)"
+        if [[ -n ${remaining_checkouts} ]]; then
+            printf '%s\n' "${remaining_checkouts}" >"${checkouts_file}"
+        else
+            : >"${checkouts_file}"
+        fi
+    fi
+    say "removed ${checkout_root}"
+}
+
+case "${1:-}" in
+"") ;;
+--help | -h)
+    usage
+    exit 0
+    ;;
+lock | unlock | remove)
+    (($# <= 2)) || {
+        usage >&2
+        exit 2
+    }
+    "${1}_checkout" "${2:-}"
+    exit
+    ;;
+*)
+    usage >&2
+    exit 2
+    ;;
+esac
 
 command -v podman >/dev/null || die "podman is missing; devjail uses the host's own"
 command -v nix >/dev/null || die "nix is missing; devjail builds the box's /nix image with the host's own"
@@ -165,14 +356,11 @@ git_directory="${project_root}/.git"
 
 # .git/config: immutable on the host, as a mount on it doesn't hold.
 git_config="${git_directory}/config"
-config_attributes="$(lsattr "${git_config}" 2>/dev/null)" ||
-    die "can't read the attributes of ${git_config} (lsattr); devjail needs the immutable flag on it"
-config_attributes="${config_attributes%% *}"
-if [[ ${config_attributes} != *i* ]]; then
+if ! is_immutable "${git_config}"; then
     die "$(printf '%s\n' \
         "${git_config} isn't immutable, so the box could set what the host's git runs." \
-        "Set the flag once (host commands that write the config then fail until 'sudo chattr -i'):" \
-        "  sudo chattr +i ${git_config}")"
+        "Set the flag once (host commands that write the config then fail until devjail unlock):" \
+        "  devjail lock ${project_root}")"
 fi
 
 # core.hooksPath into the project would run hooks the box can write. Read
@@ -254,7 +442,6 @@ warn_about_checkout() {
 warn_about_checkout
 
 # Listed before any box sees the checkout, for host-shell.bash.
-checkouts_file="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/checkouts"
 mkdir --parents "${checkouts_file%/*}"
 if ! grep --quiet --fixed-strings --line-regexp -- "${project_root}" "${checkouts_file}" 2>/dev/null; then
     printf '%s\n' "${project_root}" >>"${checkouts_file}"
@@ -262,14 +449,7 @@ fi
 
 # --- The box ------------------------------------------------------------------
 
-# A name fixed by the project's path, so a second pane finds the same box: the
-# folder's name to read, a hash of the full path to tell apart two checkouts
-# of the same name.
-# printf, not basename: tr would turn basename's newline into a dash too.
-project_name="$(printf '%s' "${project_root##*/}" | tr --complement 'a-zA-Z0-9_.-' '-')"
-path_hash="$(printf '%s' "${project_root}" | sha256sum | cut --characters 1-8)"
-box_name="devjail-${project_name}-${path_hash}"
-home_volume="${box_name}-home"
+name_box "${project_root}"
 
 # The shell to open, also when joining: in the current directory when that's in
 # the project (mounted at the same path), else at the project's root. argv[0]
@@ -303,7 +483,7 @@ open_shell() {
     return "${shell_status}"
 }
 
-if [[ "$(podman container inspect --format '{{.State.Running}}' "${box_name}" 2>/dev/null || true)" == true ]]; then
+if box_is_running; then
     say "joining ${box_name}"
     open_shell
     exit
