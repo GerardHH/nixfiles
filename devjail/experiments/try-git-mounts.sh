@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Experiment "To try" 2 from docs/devjail.md: a checkout mounted into a box,
+# Experiment "To try" 2 from devjail/README.md: a checkout mounted into a box,
 # with .git/config, .git/hooks and .git/commondir mounted read-only over it.
 #
 # Checks, in a throwaway repository:
@@ -20,8 +20,9 @@
 # - immutable: as git-dir, but .git/config gets `chattr +i` on the host
 #   instead of a read-only mount. The host's own config writes drop a mount
 #   on it (run 2026-12-18); the immutable flag holds for every writer, the
-#   host's git included, mount or no mount (Open 6 in docs/devjail.md). Also
-#   checks the deliberate way to change it: chattr -i, the change, chattr +i.
+#   host's git included, mount or no mount ("git in a shared checkout" in
+#   devjail/README.md). Also checks the deliberate way to change it: chattr
+#   -i, the change, chattr +i.
 #
 # Usage:
 #   try-git-mounts.sh

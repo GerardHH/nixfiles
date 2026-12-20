@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Experiment "To try" 8 from docs/devjail.md: a box's /nix as an image built by
-# Nix (nix-image.nix beside this script), mounted read-write at /nix, instead
-# of a volume the host fills ("To try" 7, try-nix-volume.sh).
+# Experiment "To try" 8 from devjail/README.md: a box's /nix as an image built
+# by Nix (nix-image.nix beside this script), mounted read-write at /nix,
+# instead of a volume the host fills ("To try" 7, try-nix-volume.sh).
 #
 # podman keeps the image and each container's writes in its own storage, like
 # any container's root, so no process on the host touches files a box can

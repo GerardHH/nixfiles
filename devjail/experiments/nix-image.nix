@@ -1,4 +1,4 @@
-# A box's /nix as an image, for "To try" 8 in docs/devjail.md: the profile's
+# A box's /nix as an image, for "To try" 8 in devjail/README.md: the profile's
 # activation package and the nix from the same nixpkgs, with their store
 # database, built by dockerTools. try-nix-image.sh builds it and mounts its
 # /nix into a box (`--mount type=image,…,subpath=/nix,rw=true`), in place of a

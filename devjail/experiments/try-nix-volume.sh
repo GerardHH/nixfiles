@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Experiment "To try" 7 from docs/devjail.md: filling a box's /nix volume from
-# the host, then running the profile's activate in the box.
+# Experiment "To try" 7 from devjail/README.md: filling a box's /nix volume
+# from the host, then running the profile's activate in the box.
 #
 # Builds the container profile's activation package on the host, from this
 # checkout, plus the nix from the same nixpkgs (activate calls nix-env and
@@ -11,7 +11,7 @@
 #   directory. The host's nix then writes into a tree the box can change, so
 #   this variant also plants links there from the box and checks whether the
 #   next copy follows them out of the volume. It does, for two of the three
-#   (run 2026-12-19; "To try" 7 in docs/devjail.md has the results).
+#   (run 2026-12-19; "To try" 7 in devjail/README.md has the results).
 # - box-import: the host only reads its own store and pipes it into the box,
 #   whose nix writes the volume: nix's own closure unpacked with tar and
 #   registered with --load-db (as the nix installer does), then the rest with

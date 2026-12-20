@@ -63,29 +63,32 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-19 · devjail
+### 2026-12-20 · devjail
 
 Was "the devbox" until 2026-12-19. A container per project for the agent and me:
-goals, decisions, open questions and plan in `docs/devjail.md`. Read it before
-working on this, and keep it current: what gets built turns from plan into how
-it works. Steps 1 and 2 of its plan are done: host config on a switch only
-(2026-12-12), and nvim's plugins through Nix (switched 2026-12-13). Left from
-step 2: removing lazy.nvim's old clones (`lazy`, `lazy-rocks`, `lazylazy.nvim`
-in `~/.local/share/nvim`) and the empty `site/pack/core` there that
-`:checkhealth lazy` warns about. Its open items are in the doc's "nvim's plugins
-through Nix": nvim itself from unstable, dropping log-highlight.nvim and
-markdown-table-mode.nvim, mini.icons for nvim-web-devicons, rustaceanvim's three
-major versions, `<Tab>` in blink v1. Next (decided 2026-12-18): a first Rust
-box, step 4 of the plan, for an open-source Rust project starting within days.
-Its experiments are done: the git mounts ("To try" 2) and `/nix` as an image
-podman mounts ("To try" 8, decided 2026-12-19, with the import of "To try" 7 as
-the fallback). It's built as a module of its own from the start, to publish once
-it matures (decided 2026-12-19): the doc's "The module" and "The launcher". Step
-4 is split into sub-steps of a session each, with what "done" means for each;
-start a session at the first one not done. 4.1, the name, is done: `devjail`
-(decided 2026-12-19). 4.2, the module's skeleton and the `/nix` image as a flake
-output, is done (2026-12-19; its test: `devjail/tests/image-test.sh`). Next:
-4.3, the `devjail-rust` profile.
+goals, decisions, open questions, experiments and how it works in
+`devjail/README.md`, with the module; the plan, the boxes and the host's side in
+`docs/devjail.md` (split 2026-12-20). Read both before working on this, and keep
+them current: what gets built turns from plan into how it works. Steps 1 and 2
+of its plan are done: host config on a switch only (2026-12-12), and nvim's
+plugins through Nix (switched 2026-12-13). Left from step 2: removing
+lazy.nvim's old clones (`lazy`, `lazy-rocks`, `lazylazy.nvim` in
+`~/.local/share/nvim`) and the empty `site/pack/core` there that
+`:checkhealth lazy` warns about. Its open items are in `docs/devjail.md`'s
+"nvim's plugins through Nix": nvim itself from unstable, dropping
+log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
+nvim-web-devicons, rustaceanvim's three major versions, `<Tab>` in blink v1.
+Next (decided 2026-12-18): a first Rust box, step 4 of the plan, for an
+open-source Rust project starting within days. Its experiments are done: the git
+mounts ("To try" 2) and `/nix` as an image podman mounts ("To try" 8, decided
+2026-12-19, with the import of "To try" 7 as the fallback). It's built as a
+module of its own from the start, to publish once it matures (decided
+2026-12-19): the README's "The module" and "The launcher". Step 4 is split into
+sub-steps of a session each, with what "done" means for each; start a session at
+the first one not done. 4.1, the name, is done: `devjail` (decided 2026-12-19).
+4.2, the module's skeleton and the `/nix` image as a flake output, is done
+(2026-12-19; its test: `devjail/tests/image-test.sh`). Next: 4.3, the
+`devjail-rust` profile.
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).
@@ -105,7 +108,7 @@ the raw diff.
   (`config/agents/skills/first-pass-review/`), linked into `~/.claude/skills`
   by `home/modules/claude.nix`. Claude Code and Copilot in VSCode both read
   that folder; work code goes to Copilot only (see "Variants" in
-  `docs/devjail.md`). In nixfiles only, until I enjoy the way of working and
+  `devjail/README.md`). In nixfiles only, until I enjoy the way of working and
   the team is interested. I check out the branch in my own checkout. The
   skill asks for the target branch (main, master or a feature branch), the
   pasted description and the CI result (with the failing log, if any); the
@@ -284,10 +287,10 @@ instead of unstaged changes in my tree.
   config and hooks with the main repo. The container's paths differ: mount the
   main `.git` at the same path, or use `worktree.useRelativePaths` (git 2.48+;
   check).
-- Security: a writable shared `.git` lets the agent plant hooks or config
-  that run on the host at my next git command in that repo. What devjail
-  does about it: "git in a shared checkout" in `docs/devjail.md`; check that it
-  holds for a worktree, which has a `commondir` of its own.
+- Security: a writable shared `.git` lets the agent plant hooks or config that
+  run on the host at my next git command in that repo. What devjail does about
+  it: "git in a shared checkout" in `devjail/README.md`; check that it holds for
+  a worktree, which has a `commondir` of its own.
 
 The old flow, proposals in `/tmp/claude-1000` taken in with `claude-diff` and
 `claude-take` (`config/bash/claude.sh`), didn't work well. Easy path first
@@ -470,7 +473,7 @@ Instead of or on top of that, approval per edit as it happens, from nvim:
     `"disable"` (tried 2026-11-19: agentic shows "rejected because of
     internal error"). That setting also blocks
     `--dangerously-skip-permissions`; the box gets settings of its own
-    ("Agent config" in `docs/devjail.md`). CLAUDE.md, `TODO.md` and memory
+    ("Agent config" in `devjail/README.md`). CLAUDE.md, `TODO.md` and memory
     load as in the CLI (checked 2026-11-19). Effort: the adapter takes the
     starting level from a top-level `effortLevel` only, not from
     `modelSettings`, so ours (`high` for Opus) doesn't reach it; it falls
@@ -905,7 +908,7 @@ required steps. No rebuild is needed: `hm_switch` already activated the profile;
 already drops into a new shell. Open: on a fresh host, the shell that ran
 `install.sh` lacks the new PATH and bashrc, so "open a new shell" may still be
 needed there. Check, then reword it, or leave it out where it isn't needed.
-(Skipping the switch when nothing changed is in `docs/devjail.md`, "Starting a
+(Skipping the switch when nothing changed is in `devjail/README.md`, "Starting a
 box".)
 
 ### 2026-10-16 · Completion for `bin/nix-devcontainer.sh`
@@ -951,7 +954,7 @@ Sections, most valuable first:
   `homeConfigurations.<profile>.activationPackage` for each profile, as
   `nix-update.sh` only builds the active one. Flake `checks` would be the
   natural home: they exist since 2026-12-19, for devjail (its checks and the
-  container profile's `/nix` image; "The module" in `docs/devjail.md`).
+  container profile's `/nix` image; "The module" in `devjail/README.md`).
 - devjail: `nix flake check`, then `devjail/tests/image-test.sh` on each
   `nix-image-<profile>` output, as a bump changes every box's image.
 - Links and secrets: no dangling links under `~/.ssh` (sops-nix failed to
@@ -990,7 +993,7 @@ which pastes `*`; Shift+middle click is the terminal's own primary paste.
 
 The two options so far let the agent in devjail read the host's clipboard, so
 they're out: bind-mounting the Wayland socket (with wl-clipboard), or OSC 52
-reads answered by tmux ("Starting a box" in `docs/devjail.md`). Left: Ghostty
+reads answered by tmux ("Starting a box" in `devjail/README.md`). Left: Ghostty
 asking me per read ("Ghostty" below), if tmux can pass the read on
 (`get-clipboard request`; check). Or leave it.
 
