@@ -113,11 +113,13 @@
                     extraSpecialArgs = {
                         # unstable: nvim's plugins and grammars (home/modules/nvim.nix),
                         # which follow nixpkgs-unstable rather than the release.
+                        # devjail: its host module, for home/modules/devjail.nix.
                         inherit
                             username
                             fzf-tab-completion
                             sops-nix
                             unstable
+                            devjail
                             ;
                         dotfilesDir = "/home/${username}/nixfiles";
                         # Sources of the nvim plugins nixpkgs lacks, keyed by lazy.nvim's

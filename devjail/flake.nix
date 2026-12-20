@@ -20,6 +20,10 @@
         in
         {
             homeModules.devjail = ./home-module.nix;
+            # The host's side: the launcher and its settings.
+            homeModules.host = ./host-module.nix;
+
+            packages.${system}.devjail = nixpkgs.legacyPackages.${system}.callPackage ./launcher.nix { };
 
             lib.mkNixImage = import ./nix-image.nix;
 

@@ -3,9 +3,9 @@
 A container per project in which a coding agent and I work side by side, with
 the same tools, and in which the agent may do as it likes.
 
-Status (2026-12-20): designed; the Home Manager module, the image function and
-their tests are built, the launcher not yet. What's done and what's next is in
-the plan, which lives with the rest of nixfiles' side in
+Status (2026-12-20): designed; the Home Manager modules, the image function and
+their tests are built, and a first, simple launcher. What's done and what's next
+is in the plan, which lives with the rest of nixfiles' side in
 [`docs/devjail.md`](../docs/devjail.md): a "step" here is a step of that plan.
 "Planned" below means just that. As parts get built, their section turns into
 how it works. Every claim marked _tested_ was tried, the rest comes from
@@ -156,6 +156,42 @@ on the host. Each can change the design.
      too, and `~/.nix-profile` points nowhere until then.
    - An updated image registers its one new path (455), and `activate` runs on
      it.
+
+9. Partly done (2026-12-20): a review from inside the first box, by Claude in
+   a box on `ubuntu:24.04` in a throwaway checkout, and the experiments it ran
+   with me. Its findings, undecided until we go over them:
+   - **A nested repository runs on the host** (_tested_): the box built
+     `fsmonitor-poc/.git` by hand (`HEAD`, `refs`, `objects`, and a `config`
+     with `core.fsmonitor`), and the host's `git status` in that folder ran it.
+     The launcher's scan for `.git` folders sees it only at the next start. A
+     bare layout without `.git` would be found by the host's git too: its
+     `safe.bareRepository` is unset, so `all` (not tested).
+   - **What I review can be hidden:** `.git/info/exclude` is writable, so a
+     planted file can be left out of `git status` (not tested).
+   - **The git protections held** (_tested_): writing, truncating or removing
+     `.git/config`, `chattr -i` (no `CAP_LINUX_IMMUTABLE`), changing or adding
+     a hook, writing `commondir`, and renaming `.git` all failed. `rm -rf .git`
+     removed everything writable (objects, refs, the index, logs) and kept the
+     protected files: lost local commits and what I staged, but nothing that
+     reaches the host or the forge, like removing the working tree.
+   - **User namespaces** (_tested_): `unshare --user` works under podman's
+     seccomp profile, with every capability inside the new namespace; mounting
+     `proc` or an overlay there failed. `nix build` works (whether with nix's
+     own sandbox is to check). Our seccomp profile (step 5) changes both.
+   - **The network** (_tested_): the LAN answers (the router's admin page).
+     Through `host.containers.internal`, a server on the host that listens on
+     all addresses answered, one on `127.0.0.1` only refused: so the host's
+     loopback is closed, its other services are open to the box.
+   - **Also reported:** the model's token in the home volume; the home volume
+     keeping what the agent changes there across boxes; no memory or CPU limit
+     (`memory.max` is `max`, `pids.max` 2048); the host's name in
+     `/etc/hosts`.
+   - **The default image** (`ubuntu:24.04`) lacks git, curl, python and CA
+     certificates (`/etc/ssl/certs`), so nix in the box can't fetch from the
+     cache. Claude's login worked. For Rust it has no toolchain, C compiler,
+     linker or `pkg-config`; the first Rust box gets those from the MCR Rust
+     image its `devcontainer.json` names, so this matters for boxes without
+     one.
 
 ## How it's meant to work
 
@@ -786,9 +822,15 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `devjail.home`, `devjail.activation-package` and `devjail.nix` (the
     store paths of the two, for `activate` and the `PATH` it needs).
   - `checks.x86_64-linux` (`tests/checks.nix`), see Tests below.
-  - `packages.x86_64-linux.devjail` (step 4.4): the launcher, as
-    `writeShellApplication` (which runs shellcheck at the build), with its
-    tools on its `PATH` (jq, git, `lsattr`); podman stays the host's own.
+  - `packages.x86_64-linux.devjail` (`launcher.sh`, `launcher.nix`; built
+    2026-12-20): the launcher, as `writeShellApplication` (which runs
+    shellcheck at the build), with its tools on its `PATH` (jq, git,
+    `lsattr`); podman and nix stay the host's own.
+  - `homeModules.host` (`host-module.nix`, 2026-12-20): the host's side.
+    `devjail.enable` puts the launcher on `PATH`; `devjail.nixImage` (the
+    flake installable of the boxes' `/nix` image, evaluated at each start),
+    `devjail.defaultImage` and `devjail.refusePaths` go into
+    `~/.config/devjail/settings.json`, written by a switch only.
 - **nixfiles' outputs** use those, without passing them on:
   `packages.x86_64-linux.nix-image-<profile>` for each profile a box runs:
   `nix-image-devjail-rust` in 4.3. `nix-image-container` is the container
@@ -841,14 +883,19 @@ folder of its own, and nixfiles uses it only the way a stranger would.
 
 ### The launcher
 
-What `devjail` does, in order (proposed; step 4.4):
+What `devjail` does, in order (step 4.4). A first, simple version is built
+(2026-12-20, `launcher.sh`): one `/nix` image for every box, no project
+settings, the default network and podman's seccomp profile. What it doesn't do
+yet is marked _not yet_ below.
 
-1. **Find the project:** the real path of the current directory's checkout,
-   and its settings in `~/.config/devjail/` if any. The Rust box needs none
-   yet: it's personal, and has no list of hosts before the proxy.
-2. **Read `.devcontainer/devcontainer.json`:** `image`, `containerEnv` and
-   `postCreateCommand`, nothing else. The format allows comments (JSONC),
-   which jq refuses: strip them first, or refuse a file that has them.
+1. **Find the project:** the real path of the current directory's checkout.
+   It refuses `/`, the home directory and anything at or below a path in
+   `refusePaths`. Settings per project: _not yet_; the Rust box needs none,
+   as it's personal and has no list of hosts before the proxy.
+2. **Read `.devcontainer/devcontainer.json`:** `image` and `containerEnv`,
+   nothing else; without the file, `defaultImage` (Ubuntu 24.04). A file with
+   comments (JSONC), which jq refuses, is refused. `postCreateCommand`: _not
+   yet_, it warns that it doesn't run it.
 3. **Check git** (see [git](#git-in-a-shared-checkout)): `.git` is a folder,
    not a worktree's file; write `.git/commondir` holding `.` when it's
    missing; check the immutable flag on `.git/config` with `lsattr`, and stop
@@ -865,13 +912,22 @@ What `devjail` does, in order (proposed; step 4.4):
    `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `CARGO_HOME`,
    `RUSTUP_HOME`, `GIT_CONFIG_COUNT` with `branch.autoSetupMerge = false`
    ([git](#git-in-a-shared-checkout)), and the project's `containerEnv`.
+   Built: the checkout at its host path, the box's main process a `sleep`,
+   each shell a `podman exec` of a login shell in the current directory. When
+   the last one exits, the launcher stops the box. The home volume is mounted
+   with `nocopy`: podman otherwise fills a new volume with what the base image
+   has at that path, and on `ubuntu:24.04` that's Ubuntu's skeleton in
+   `/home/ubuntu`, whose `.bashrc` made `activate` fail (seen 2026-12-20; the
+   MCR image's user lives in `/home/vscode`, so the test didn't hit it).
+   `CARGO_HOME` and `RUSTUP_HOME`: _not yet_ (step 4.6).
 6. **In a new box:** `activate`, then `postCreateCommand` (at every start, as
    every start is a new container; fine when it's quick and can repeat), then
    the self-check, then a login shell.
 7. **The self-check:** the box's user owns `/nix/store`; `.git/config`,
    `.git/hooks` and `commondir` refuse writes; no Docker or podman socket, and
    no host paths but the project. Until our seccomp profile (step 5) denies
-   them, it reports whether user namespaces work, without stopping.
+   them, it reports whether user namespaces work, without stopping. A failed
+   check stops the box. Built, except "no host paths but the project".
 
 ## What we learned
 

@@ -6,11 +6,12 @@ works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
 Status (2026-12-20): designed; steps 1 to 3 of the [plan](#plan) done, so far as
-the Rust box needs them, and 4.1 and 4.2 of the first Rust box. 4.3, the
-profile, is built and waits for its test on the host; then 4.4, the launcher.
-"Planned" below means just that. As parts get built, their section turns into
-how it works. Every claim marked _tested_ was tried, the rest comes from
-documentation or source code, and _to try_ means neither.
+the Rust box needs them, and 4.1 to 4.3 of the first Rust box. 4.4, the
+launcher, has a first, simple version, tried on the host. Next: 4.5, the fixes
+from the review inside the box. "Planned" below means just that. As parts get
+built, their section turns into how it works. Every claim marked _tested_ was
+tried, the rest comes from documentation or source code, and _to try_ means
+neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -85,10 +86,8 @@ already.
       module's Home Manager module, and Claude with the box's own settings and
       `CLAUDE.md` ("The profile" in [The first Rust box](#the-first-rust-box)).
       Done when its image activates in a box and `claude-agent-acp` is on its
-      `PATH`. Built (2026-12-20), a simple first version: it evaluates, its
-      image's tag evaluates, and the personal and container generations are
-      unchanged by it (evaluated read-only in Claude's sandbox, without a
-      build). Left: the test on the host, from the checkout's root:
+      `PATH`. Done (2026-12-20), _tested_: all 12 checks of `image-test.sh`
+      passed, from the checkout's root:
 
       ```bash
       devjail/tests/image-test.sh .#nix-image-devjail-rust \
@@ -98,13 +97,55 @@ already.
    4. **The launcher**, `devjail` in the module
       ([The launcher](../devjail/README.md#the-launcher)). Done when it starts
       the Rust project's box from a host tmux pane, a second pane joins the same
-      box, and the self-check passes.
-   5. **Cargo and rustup** in the home volume ("Cargo and rustup" in
-      [The first Rust box](#the-first-rust-box)), and rustaceanvim's jump from
-      6.8.0 to 9.2.2 checked against `lsp.lua`. Done when the project builds
-      and rust-analyzer answers in nvim in the box, after a restart too,
-      without fetching the toolchain again.
-   6. **A first real session** on the project with the agent; what it teaches
+      box, and the self-check passes. A first, simple version is built
+      (2026-12-20): `home/modules/devjail.nix` puts it on the host for the
+      personal and lely profiles, with the `devjail-rust` image for every box,
+      and lely refuses its work checkouts (`refusePaths`). Tried on the host
+      (2026-12-20), in a throwaway checkout on `ubuntu:24.04`: the box starts
+      once its home volume is mounted with `nocopy`, a second pane joins, the
+      self-check passes, and Claude's login works. Left: the same with the
+      Rust project's box (4.6), and `image-test.sh` starting its box through
+      the launcher instead of its own copy of the `podman run` arguments.
+   5. **The fixes from the review inside the box** ("To try" 9 in
+      [`devjail/README.md`](../devjail/README.md#to-try); next, decided
+      2026-12-20). Its one finding that reaches the host comes first; then the
+      small ones; then the rest of the list, each decided or put off. Done
+      when the canary no longer fires on the host, with a nested repository
+      and with a bare one.
+      - **Planted repositories** (_tested_: a nested repository's
+        `core.fsmonitor` ran on the host at `git status`, and the prompt runs
+        that at every `cd`). Proposed: `safe.bareRepository = explicit` in
+        `config/git/gitconfig`, for the bare layout; the launcher's scan for
+        `.git` folders at a join and at the last shell's exit too, not only at
+        a start. To decide: the window while the box runs, which neither
+        closes; e.g. the host's prompt leaving git out inside mounted
+        projects, or the rule "on the host, git only at the checkout's root"
+        made to hold.
+      - **`.git/info` read-only**, a mount like `hooks`, so a planted file
+        can't be hidden from my review through `info/exclude`.
+      - **A memory limit** (`--memory`, with `--memory-swap` the same, and
+        `--pids-limit`): a Rust build or rust-analyzer can take the host's
+        memory.
+      - **What the host serves the box:** the list from `ss --tcp --udp
+        --listening --numeric --processes` on the host, as all but loopback
+        is open through `host.containers.internal`. Whether pasta's options
+        can stop mapping the host until the proxy: to check.
+      - **The rest, proposed as accepted or put off:** `rm -rf .git` (loses
+        unpushed commits and the index, reaches nothing outside); what the
+        home volume keeps (stays in the box); the token inside (Open 2); user
+        namespaces (step 5); the LAN (step 6); `--no-hosts`, free to add.
+   6. **The Rust project, cargo and rustup.** The project has nothing yet
+      (2026-12-20): first its `.devcontainer/devcontainer.json`, an `image:`
+      only, a pinned MCR Rust image; and a `rust-toolchain.toml` with
+      `rust-analyzer` among its components ("The project's
+      `devcontainer.json`" in [The first Rust box](#the-first-rust-box)).
+      Then cargo and rustup in the home volume ("Cargo and rustup" there),
+      rustaceanvim's jump from 6.8.0 to 9.2.2 checked against `lsp.lua`, and
+      the first try's leftovers seen again on the MCR image: no prompt, and
+      nvim's complaints (the MCR image brings git, which the profile lacks).
+      Done when the project builds and rust-analyzer answers in nvim in the
+      box, after a restart too, without fetching the toolchain again.
+   7. **A first real session** on the project with the agent; what it teaches
       goes back into the docs.
 5. **Seccomp**, after the core of the Rust box: a profile of our own, see
    [Starting a box](../devjail/README.md#starting-a-box).
@@ -173,8 +214,10 @@ asking (below).
   `/home/vscode`, and owns the checkout (_tested_). An Ubuntu-based image,
   where uid 1000 is `ubuntu`, would fit the profile as it is.
 - **Network:** open, the rootless default, which keeps the host's loopback
-  closed (_to check_ which of slirp4netns and pasta podman 5.7.0 picks; pasta,
-  by podman 5's release notes). The LAN is reachable until the proxy.
+  closed (_tested_ 2026-12-20; which of slirp4netns and pasta podman 5.7.0
+  picks is _to check_, pasta by podman 5's release notes). What listens on the
+  host's other addresses is open to the box, through `host.containers.internal`
+  (_tested_), and so is the LAN, until the proxy.
 - **The profile:** `devjail-rust` in nixfiles (`home/profiles/devjail-rust`,
   built 2026-12-20): the container profile, the module's Home Manager module
   (added in `flake.nix`, as profiles get no flake inputs), and Claude
