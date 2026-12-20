@@ -87,8 +87,9 @@ module of its own from the start, to publish once it matures (decided
 sub-steps of a session each, with what "done" means for each; start a session at
 the first one not done. 4.1, the name, is done: `devjail` (decided 2026-12-19).
 4.2, the module's skeleton and the `/nix` image as a flake output, is done
-(2026-12-19; its test: `devjail/tests/image-test.sh`). Next: 4.3, the
-`devjail-rust` profile.
+(2026-12-19; its test: `devjail/tests/image-test.sh`). 4.3, the `devjail-rust`
+profile, is built (2026-12-20) and waits for its test on the host (the command
+is in `docs/devjail.md`, step 4.3). Next: 4.4, the launcher.
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).

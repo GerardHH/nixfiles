@@ -5,12 +5,12 @@ boxes nixfiles runs, and what the host needed first. What devjail is and how it
 works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
-Status (2026-12-19): designed; steps 1 to 3 of the [plan](#plan) done, so far as
-the Rust box needs them, and the name of 4.1. Next a first Rust box, built as a
-module, from step 4.3 (4.2 done). "Planned" below means just that. As parts get
-built, their section turns into how it works. Every claim marked _tested_ was
-tried, the rest comes from documentation or source code, and _to try_ means
-neither.
+Status (2026-12-20): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+the Rust box needs them, and 4.1 and 4.2 of the first Rust box. 4.3, the
+profile, is built and waits for its test on the host; then 4.4, the launcher.
+"Planned" below means just that. As parts get built, their section turns into
+how it works. Every claim marked _tested_ was tried, the rest comes from
+documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -85,7 +85,16 @@ already.
       module's Home Manager module, and Claude with the box's own settings and
       `CLAUDE.md` ("The profile" in [The first Rust box](#the-first-rust-box)).
       Done when its image activates in a box and `claude-agent-acp` is on its
-      `PATH`.
+      `PATH`. Built (2026-12-20), a simple first version: it evaluates, its
+      image's tag evaluates, and the personal and container generations are
+      unchanged by it (evaluated read-only in Claude's sandbox, without a
+      build). Left: the test on the host, from the checkout's root:
+
+      ```bash
+      devjail/tests/image-test.sh .#nix-image-devjail-rust \
+          'command -v claude-agent-acp' 'claude --version' 'nvim --headless +quitall'
+      ```
+
    4. **The launcher**, `devjail` in the module
       ([The launcher](../devjail/README.md#the-launcher)). Done when it starts
       the Rust project's box from a host tmux pane, a second pane joins the same
@@ -167,13 +176,23 @@ asking (below).
   closed (_to check_ which of slirp4netns and pasta podman 5.7.0 picks; pasta,
   by podman 5's release notes). The LAN is reachable until the proxy.
 - **The profile:** `devjail-rust` in nixfiles (`home/profiles/devjail-rust`,
-  decided 2026-12-19): the container profile, the
-  module's Home Manager module, and Claude (`claude.nix`) with settings of its
-  own: auto mode, no sandbox block, no `disableBypassPermissionsMode`; and a
-  `CLAUDE.md` without the host's rules on `/tmp/claude-1000` and
-  `claude-take`. Not in the container profile, which is work's. agentic.nvim
-  loads once `claude-agent-acp` is on `PATH`. Claude's box settings stay in
-  nixfiles for now, and move into the module when a second box needs them.
+  built 2026-12-20): the container profile, the module's Home Manager module
+  (added in `flake.nix`, as profiles get no flake inputs), and Claude
+  (`claude.nix`). User `ubuntu`, as the container profile. Its image is
+  nixfiles' `nix-image-devjail-rust`, which `nix flake check` builds too. Not
+  in the container profile, which is work's. agentic.nvim loads once
+  `claude-agent-acp` is on `PATH`.
+  - Claude's settings and instructions are the box's own, through the
+    `claude.settingsFile` and `claude.instructionsFile` options of `claude.nix`
+    (defaults: the host's files). `config/claude/devjail/settings.json`: auto
+    mode, the host's model, effort, status line and vim mode; no sandbox block,
+    no permission rules, no `disableBypassPermissionsMode`, no plugins (the
+    host's LSP plugins come from a marketplace the box can't count on).
+    `config/claude/devjail/CLAUDE.md`: the host's, without the item on proposals
+    in `/tmp/claude-1000` and `claude-take`, as a copy for now. Open: the host's
+    file importing a shared part (`@…`), so the two can't drift apart.
+  - Claude's box settings stay in nixfiles for now, and move into the module
+    when a second box needs them.
 - **`/nix`:** the profile's image, mounted at `/nix`, then `activate` at every
   start (see [Starting a box](../devjail/README.md#starting-a-box); _tested_
   with "To try" 8). The profile also gets nix and a `.bash_profile`, so the

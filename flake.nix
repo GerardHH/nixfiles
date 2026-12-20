@@ -135,13 +135,18 @@
                 };
         in
         {
-            packages.${system}.nix-image-container = devjail.lib.mkNixImage {
-                homeConfiguration = self.homeConfigurations.container.extendModules {
-                    modules = [ devjail.homeModules.devjail ];
+            packages.${system} = {
+                nix-image-container = devjail.lib.mkNixImage {
+                    homeConfiguration = self.homeConfigurations.container.extendModules {
+                        modules = [ devjail.homeModules.devjail ];
+                    };
+                };
+                nix-image-devjail-rust = devjail.lib.mkNixImage {
+                    homeConfiguration = self.homeConfigurations.devjail-rust;
                 };
             };
             checks.${system} = {
-                inherit (self.packages.${system}) nix-image-container;
+                inherit (self.packages.${system}) nix-image-container nix-image-devjail-rust;
             }
             // nixpkgs.lib.mapAttrs' (
                 check_name: check: nixpkgs.lib.nameValuePair "devjail-${check_name}" check
@@ -151,6 +156,14 @@
                 container = mkHome {
                     username = "ubuntu";
                     modules = [ ./home/profiles/container ];
+                };
+
+                devjail-rust = mkHome {
+                    username = "ubuntu";
+                    modules = [
+                        ./home/profiles/devjail-rust
+                        devjail.homeModules.devjail
+                    ];
                 };
 
                 lely = mkHome {
