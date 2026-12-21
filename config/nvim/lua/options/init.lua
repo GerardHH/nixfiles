@@ -1,4 +1,5 @@
 require("options.clipboard")
+require("options.tabline")
 
 local opt = vim.opt -- for conciseness
 

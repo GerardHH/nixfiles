@@ -632,7 +632,7 @@ Then:
 - Rewrite the rules in `config/claude/CLAUDE.md` (or the shared `AGENTS.md`)
   to match what we pick.
 
-### 2026-12-06 · nvim wishes
+### 2026-12-21 · nvim wishes
 
 From my notes; each a small change in `config/nvim`. Keys to the layers in
 `README.md` and the groups in `which-key.lua`.
@@ -688,14 +688,13 @@ Editing:
 
 Windows and tabs:
 
-- Tabs as sets of windows (code, a review, debugging). Tabline only with two
-  or more tabs (`showtabline = 1`, the default), a tab marked when one of
-  its windows shows a modified buffer (`[+]` or a nerdfont glyph): our own
-  `tabline` function, or lualine's `tabline` with its `tabs` component.
-  Names: set by hand (`vim.t.name`, a rename key), else the first window's
-  buffer; the rename key goes in the `<leader>T` group (`keymaps.lua`,
-  next/previous on `<C-S-h/l>`). Check that resession keeps tabs and their
-  names.
+- Tabs as sets of windows (code, a review, debugging). The tabline is our
+  own since 2026-12-21 (`config/nvim/lua/options/tabline.lua`): shown with
+  two or more tabs, each named `vim.t.name` if set, else after its file
+  window (agentic's chat and other non-file windows skipped), `[+]` when one
+  of its windows has unsaved changes. Left: a rename key that sets
+  `vim.t.name`, in the `<leader>T` group (`keymaps.lua`, next/previous on
+  `<C-S-h/l>`), and a check that resession keeps tabs and their names.
 
 Files and git:
 
@@ -1001,19 +1000,31 @@ Alternative to tmux as the multiplexer: nvim with `:terminal` buffers for
 shells, and its sessions for layout. One less layer and one set of keys, but
 shells die with nvim.
 
-### 2026-12-01 · Pasting host → container only works with Ctrl+Shift+V
+### 2026-12-21 · Pasting host → container only works with Ctrl+Shift+V
 
-(the terminal's own paste), not with nvim's `p` or the middle mouse button. By
-design for now: without wl-copy/xclip, `config/nvim/lua/options/clipboard.lua`
-copies through OSC 52 but serves `+`/`*` pastes from register 0, because most
-terminals refuse OSC 52 reads. With `mouse` on, a middle click goes to nvim,
-which pastes `*`; Shift+middle click is the terminal's own primary paste.
+(the terminal's own paste), not with nvim's `p` or the middle mouse button; a
+selection copied in tmux's copy mode doesn't reach `p` either (seen 2026-12-21).
+By design for now: without wl-copy/xclip,
+`config/nvim/lua/options/clipboard.lua` copies through OSC 52 but serves `+`/`*`
+pastes from what that nvim last copied, because most terminals refuse OSC 52
+reads. With `mouse` on, a middle click goes to nvim, which pastes `*`;
+Shift+middle click is the terminal's own primary paste.
 
 The two options so far let the agent in devjail read the host's clipboard, so
 they're out: bind-mounting the Wayland socket (with wl-clipboard), or OSC 52
 reads answered by tmux ("Starting a box" in `devjail/README.md`). Left: Ghostty
 asking me per read ("Ghostty" below), if tmux can pass the read on
 (`get-clipboard request`; check). Or leave it.
+
+Proposed (2026-12-21), for tmux's copy mode only: tmux pushes a selection copied
+in a box's pane into that box, and nothing else. The text was on that pane, so
+the box had it already (bar host scrollback from before the box started in that
+pane). The launcher marks the pane before its `podman exec`
+(`tmux set-option -p -t "$TMUX_PANE" @devjail_box <box>`) and unmarks it after;
+`copy-command` in `config/tmux/tmux.conf` also pipes to
+`podman exec --interactive <box>`, writing a file in the box when the pane has
+the mark; `clipboard.lua` pastes that file when it is newer than nvim's own last
+copy. Copies in host panes never reach a box.
 
 ### 2026-10-03 · fzf bash completion after any command
 
