@@ -105,7 +105,8 @@ from the agent's review inside the box (its findings in the README's "To try"
 off (`docs/devjail.md`, step 4.5). 4.6, the Rust project (`tsk`), is built and
 tried (2026-12-21): the toolchain lands in the home volume once, rust-analyzer
 starts; left: a `Cargo.toml` (`cargo init`), then rust-analyzer without errors,
-and the toolchain after a restart (`docs/devjail.md`, step 4.6).
+and the toolchain after a restart (`docs/devjail.md`, step 4.6). A second shell
+keeps it since the `bashrc.d` fix (tested 2026-12-21).
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).

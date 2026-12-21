@@ -166,7 +166,9 @@ already.
       and failed to load the workspace; with a `Cargo.toml` (`cargo init`),
       rust-analyzer loads without errors. Also: the toolchain still there
       after a restart of the box (`ls ~/.rustup/toolchains`), and nvim's
-      complaints on the MCR image, if any. Done when all of that holds.
+      complaints on the MCR image, if any. Done when all of that holds. A
+      second shell kept the home volume's toolchain once the fix in "Cargo
+      and rustup" was in (2026-12-21).
    7. **A first real session** on the project with the agent; what it teaches
       goes back into the docs.
 5. **Seccomp**, after the core of the Rust box: a profile of our own, see
@@ -235,7 +237,16 @@ asking (below).
   `~/.cargo/bin` at the end of `PATH`. The image's `PATH` keeps
   `/usr/local/cargo/bin` for `rustup` and its proxies, which take any
   `RUSTUP_HOME`. The image's own toolchain goes unused, and the first start
-  installs the pinned one into the volume, once (_to try_).
+  installs the pinned one into the volume, once (_to try_). The feature also
+  writes both variables, with the `/usr/local` paths, into the image's
+  `/etc/bash.bashrc`, which every interactive bash reads before `~/.bashrc`;
+  the session vars load only in the first shell, so a second one (`bash`,
+  nvim's `:terminal`) got `/usr/local` back and rustup fetched the toolchain
+  again (seen 2026-12-21). So the profile also writes them to
+  `~/.config/bashrc.d/rust-homes.sh`, which `config/bashrc` sources in every
+  shell, after `/etc/bash.bashrc` (_tested_ 2026-12-21: the image's
+  `/etc/bash.bashrc` has the lines, and a nested `bash` keeps `~/.cargo` and
+  `~/.rustup`).
 - **The user:** the profile is built for `ubuntu` in `/home/ubuntu`, and the
   MCR images have `vscode` at uid 1000. The home volume mounted at
   `/home/ubuntu`, with `USER` and `HOME` set to match, covers it: `activate`

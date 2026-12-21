@@ -15,6 +15,18 @@ unset _nix_profile
 [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ] &&
     . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"
 
+# Variables a profile re-sets in every shell, not just the first. The session
+# vars above load once per login (Home Manager guards them with
+# __HM_SESS_VARS_SOURCED) and nested shells inherit them, but /etc/bash.bashrc
+# runs before this file in every interactive shell and may overwrite them: the
+# dev-container Rust feature writes CARGO_HOME and RUSTUP_HOME there, so a
+# second shell in a devjail box lost the home volume's toolchain. Sourced here,
+# not in ~/.config/bash, which is a link into nixfiles a profile can't add to.
+for _bashrc_snippet in "${XDG_CONFIG_HOME:-$HOME/.config}"/bashrc.d/*.sh; do
+    [ -r "$_bashrc_snippet" ] && . "$_bashrc_snippet"
+done
+unset _bashrc_snippet
+
 # pre-commit rejects executables under $HOME as "not system" and falls back to
 # downloading its own node. It judges the path PATH finds them at, without
 # resolving links, so the same binaries qualify through a path outside $HOME.
