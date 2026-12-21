@@ -20,15 +20,19 @@ type = 'prompt'
 alignment = 'left'
 newline = true
 
+# Where the shell runs: the container icon in any container, from
+# NIXFILES_CONTAINER (config/bashrc), not from the profile's name, as a
+# devjail box has a profile of its own and no profile marker; the laptop icon
+# on a host with a nixfiles profile. The grey template had lost a "}".
 [[blocks.segments]]
 type = 'text'
 style = 'plain'
 background = 'transparent'
 foreground_templates = [
-    '{{ if eq .Env.NIXFILES_PROFILE "container" }}cyan{{ end }}',
-    '{{ if ne .Env.NIXFILES_PROFILE "container" }grey{{ end }}',
+    '{{ if .Env.NIXFILES_CONTAINER }}cyan{{ end }}',
+    '{{ if not .Env.NIXFILES_CONTAINER }}grey{{ end }}',
 ]
-template = """{{ if .Env.NIXFILES_PROFILE }}{{ if eq .Env.NIXFILES_PROFILE "container" }}\uF21F{{ else }}\uF109{{ end }} {{ end }}"""
+template = """{{ if .Env.NIXFILES_CONTAINER }}\uF21F {{ else if .Env.NIXFILES_PROFILE }}\uF109 {{ end }}"""
 
 [blocks.segments.properties]
 cache_duration = 'none'

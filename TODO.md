@@ -100,13 +100,12 @@ as a flake output, is done (2026-12-19; its test:
 (2026-12-20). 4.4, the launcher: a first, simple `devjail` is built and tried
 (2026-12-20); its leftovers are in `docs/devjail.md`, step 4.4. 4.5, the fixes
 from the agent's review inside the box (its findings in the README's "To try"
-9), is built (2026-12-20); left: the canary through a real box after a switch,
-what the host serves the box, and the findings still proposed as put off
-(`docs/devjail.md`, step 4.5). 4.6, the Rust project (`run-rs`), is built
-(2026-12-21): its `devcontainer.json` and `rust-toolchain.toml` as proposals in
-`/tmp/claude-1000/run-rs`, cargo and rustup in the home volume from the
-`devjail-rust` profile, rustaceanvim checked; left: trying it in the box after a
-switch (`docs/devjail.md`, step 4.6).
+9), is built (2026-12-20), and the canary through a box and the limits passed
+(2026-12-21); left: decisions on the tripwire and the findings proposed as put
+off (`docs/devjail.md`, step 4.5). 4.6, the Rust project (`tsk`), is built and
+tried (2026-12-21): the toolchain lands in the home volume once, rust-analyzer
+starts; left: a `Cargo.toml` (`cargo init`), then rust-analyzer without errors,
+and the toolchain after a restart (`docs/devjail.md`, step 4.6).
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).

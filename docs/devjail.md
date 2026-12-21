@@ -111,20 +111,31 @@ already.
       2026-12-20). Done when the canary no longer fires on the host, with a
       nested repository and with a bare one. Built (2026-12-20), what each
       finding got in the README: the host shell's guard
-      (`devjail/host-shell.bash`, sourced from `config/bashrc`) for the
-      window while the box runs, `safe.bareRepository = explicit` in
-      `config/git/gitconfig`, the launcher's scan for both layouts and for
-      index marks at a start, a join and the last shell's exit, `.git/info`
-      read-only, the memory and pids limits, `--no-hosts`. The canary is
-      _tested_ against the host's git and prompt, without a box, and the
-      guard and the scan have a flake check, `devjail-host-shell`
-      ("Tests" in [The module](../devjail/README.md#the-module)). Left:
-      - **The canary through a box**, after a switch: in a throwaway
-        checkout, plant both layouts from the box, then `cd` into each in a
-        new host pane; it must stay quiet, and the launcher warn at the last
-        shell's exit. Also: the self-check passes with `.git/info` read-only,
-        and `/sys/fs/cgroup/memory.max` in the box shows the limit. By hand
-        for now; later the launcher's test on the host (wished in "Tests").
+      (`devjail/host-shell.bash`, sourced from `config/bashrc`) for the window
+      while the box runs, `safe.bareRepository = explicit` in
+      `config/git/gitconfig`, the launcher's scan for both layouts and for index
+      marks at a start, a join and the last shell's exit, `.git/info` read-only,
+      the memory and pids limits, `--no-hosts`. The canary is _tested_ against
+      the host's git and prompt, without a box, and the guard and the scan have
+      a flake check, `devjail-host-shell` ("Tests" in
+      [The module](../devjail/README.md#the-module)). The canary through a box
+      is _tested_ (2026-12-21): both layouts planted from the box, `cd` and
+      `git status` in each in a new host pane, and the canary stayed quiet; the
+      self-check passed with `.git/info` read-only; the launcher warned about
+      both at the last shell's exit. A joined shell's exit stays quiet, as it
+      should: the box can still plant until its last shell leaves, so that
+      exit's scan is the one that covers it all, and the guard stays on for a
+      listed checkout anyway. The host serves the box nothing but mDNS (UDP 5353
+      on all addresses, which at most names what's on the LAN, open to the box
+      anyway until step 6); the rest listens on loopback only
+      (`ss --tcp --udp --listening --numeric --processes`, 2026-12-21). Whatever
+      I start later on all addresses, a dev server or a port podman publishes,
+      is open to the box too. Whether pasta can stop mapping the host went to
+      step 6 (proposed 2026-12-21), as only mDNS answers there now. The limits
+      in the box are as set (2026-12-21): `/sys/fs/cgroup/memory.max` the
+      settings' limit, `memory.swap.max` 0, `pids.max` 2048; by hand for now,
+      later the launcher's test on the host (wished in "Tests"). Left, two
+      decisions:
       - **A tripwire** (proposed 2026-12-20, undecided): at each prompt the
         guard knows the current folder and its checkout; it could also check
         each folder between them and warn when one holds a `.git` or a bare
@@ -132,32 +143,38 @@ already.
         process on the host: inotify needs a watch per folder, and misses
         what's made in a new folder before its watch is added; fanotify
         watches a whole mount without that gap, but needs root.
-      - **What the host serves the box:** the list from `ss --tcp --udp
-        --listening --numeric --processes` on the host, as all but loopback
-        is open through `host.containers.internal`. Whether pasta's options
-        can stop mapping the host until the proxy: to check.
       - **The rest, proposed as accepted or put off:** `rm -rf .git` (loses
         unpushed commits and the index, reaches nothing outside); what the
         home volume keeps (stays in the box); the token inside (Open 2); user
         namespaces (step 5); the LAN (step 6); no CPU limit.
-   6. **The Rust project, cargo and rustup.** Built (2026-12-21), untried:
-      the project's `.devcontainer/devcontainer.json` (the MCR image pinned
-      by tag) and `rust-toolchain.toml` (1.100.1, with `rust-analyzer`), as
-      proposals; cargo and rustup in the home volume, from the profile
-      ("Cargo and rustup" in [The first Rust box](#the-first-rust-box));
-      rustaceanvim checked (in [nvim's plugins](#nvims-plugins-through-nix)).
-      Left, after a switch, in the box: the project builds, the first start
-      fetches the toolchain into `~/.rustup` and the second doesn't, and
-      rust-analyzer answers in nvim; then the first try's leftovers seen
-      again on the MCR image: no prompt, and nvim's complaints (the MCR image
-      brings git, which the profile lacks). Done when all of that holds.
+   6. **The Rust project, cargo and rustup.** Built (2026-12-21): the
+      project's `.devcontainer/devcontainer.json` (the MCR image pinned by
+      tag) and `rust-toolchain.toml` (1.100.1, with `rust-analyzer`); cargo
+      and rustup in the home volume, from the profile ("Cargo and rustup" in
+      [The first Rust box](#the-first-rust-box)); rustaceanvim checked (in
+      [nvim's plugins](#nvims-plugins-through-nix)). Tried in the box
+      (2026-12-21): the first `cargo build` fetched the toolchain into
+      `~/.rustup` (rustup's auto-install, with a notice saying so), the next
+      didn't; rust-analyzer starts from nvim and completes; the prompt shows,
+      and from 2026-12-21 with the container icon: oh-my-posh took it from
+      the profile's name (`container`), which a box doesn't have, nor the
+      profile marker `install.sh` writes, so `config/bashrc` exports
+      `NIXFILES_CONTAINER` in any container and the theme goes by that
+      (_to try_ in a new box).
+      Left: the project has no `Cargo.toml` yet, so rust-analyzer took the
+      lone `main.rs` for a cargo script, which needs nightly's `-Z` options,
+      and failed to load the workspace; with a `Cargo.toml` (`cargo init`),
+      rust-analyzer loads without errors. Also: the toolchain still there
+      after a restart of the box (`ls ~/.rustup/toolchains`), and nvim's
+      complaints on the MCR image, if any. Done when all of that holds.
    7. **A first real session** on the project with the agent; what it teaches
       goes back into the docs.
 5. **Seccomp**, after the core of the Rust box: a profile of our own, see
    [Starting a box](../devjail/README.md#starting-a-box).
 6. **The proxy**: Squid, its socket, shadow mode, the lists (see
    [Network](../devjail/README.md#network)). Then the agents run without
-   prompts.
+   prompts. With it, whether pasta's options can stop mapping the host for
+   the box (moved here from 4.5, proposed 2026-12-21).
 7. **The nixfiles box**: default image, Nix in the box.
 8. **The work box**: the project's own image, Copilot, the private list of
    hosts.
@@ -413,7 +430,9 @@ flowchart LR
   `lsp.lua` (loaded on `ft = "rust"`, no `vim.g.rustaceanvim`): 7.0 drops
   ra-multiplex, 8.0 reading `.vscode/settings.json` (codesettings.nvim
   instead), 9.0 nvim 0.11. Its config and the neotest adapter that `dap.lua`
-  loads load headless.
+  loads load headless. It runs rust-analyzer's check with clippy whenever
+  `cargo-clippy` is on `PATH` (`tools.enable_clippy`, on by default), so the
+  project's toolchain having clippy is what puts its warnings in nvim.
 - **Local plugins:** agent-review, neotest-testmate and nvim.difftool stay
   `dir =` in their specs. Trying a plugin: `dir =` on a clone, or add it to the
   directory.

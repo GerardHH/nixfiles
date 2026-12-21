@@ -27,6 +27,10 @@ if [[ -f /run/.containerenv || -f /.dockerenv || -n ${REMOTE_CONTAINERS:-} ]]; t
     _nix_profile_store_path="$(readlink --canonicalize "$HOME/.nix-profile")"
     export PATH="${_nix_profile_store_path}/bin:$PATH"
     unset _nix_profile_store_path
+    # For oh-my-posh's container icon (config/oh-my-posh/theme.toml): the
+    # profile's name can't tell, as a devjail box has a profile of its own
+    # and no profile marker (it activates without install.sh).
+    export NIXFILES_CONTAINER=1
 elif [[ -n ${XDG_RUNTIME_DIR:-} && -d ${XDG_RUNTIME_DIR} ]]; then
     # Host, where pre-commit still runs until I work in devjail: a link in
     # the runtime dir (/run/user/<uid>, outside $HOME) to ~/.nix-profile.
