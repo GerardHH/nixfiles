@@ -61,6 +61,15 @@ Delete an item when it's done; git history keeps it.
   unused `targets.genericLinux.gpu`); `setAsDefaultBrowser` off while
   `mimeapps.list` is unmanaged.
 
+- 2026-12-21 · devjail's own podman housekeeping as commands of the tool,
+  not cheats: list its boxes and home volumes (named `devjail-<project>-<hash>`
+  and `…-home`), remove a project's home volume (Claude's login, history,
+  cargo's cache; the box down), and remove the old `/nix` images. Each profile
+  change leaves one behind (`localhost/devjail-nix:<tag>`, still tagged, so
+  `podman image prune` keeps it); maybe the launcher removes them after loading
+  a new one, keeping the tag `nixImage` evaluates to. Mind: plain podman
+  prunes count a home volume as unused while its box is down.
+
 ## Now
 
 ### 2026-12-21 · devjail

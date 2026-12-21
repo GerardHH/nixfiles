@@ -1,0 +1,50 @@
+% podman
+
+# Show what takes disk space, per image, container and volume
+podman system df --verbose
+
+# List all containers, stopped ones too
+podman container list --all
+
+# List all images, intermediate ones too
+podman image list --all
+
+# List volumes
+podman volume list
+
+# Stop a container now, without the 10 s grace period
+podman container stop --time 0 <container>
+
+# Remove containers, running ones too (Tab selects several)
+podman container rm --force <container>
+
+# Remove images (Tab selects several)
+podman image rm <image>
+
+# Remove volumes and what's in them (Tab selects several)
+podman volume rm <volume>
+
+# Remove stopped containers; asks first
+podman container prune
+
+# Remove dangling images: untagged, and no container uses them; asks first
+podman image prune
+
+# Remove every image no container uses; asks first
+podman image prune --all
+
+# Remove volumes no container uses; asks first
+podman volume prune
+
+# Purge: stopped containers, unused networks, every unused image and build containers; volumes stay; asks first
+podman system prune --all --build
+
+# Purge all that and unused volumes too; asks first
+podman system prune --all --build --volumes
+
+# Reset podman: every container, image, volume and network, and its storage; asks first
+podman system reset
+
+$ container: podman container list --all --format '{{.Names}}\t{{.Image}}\t{{.Status}}' --- --column 1 --delimiter '\t' --multi --expand
+$ image: podman image list --format '{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedSince}}' --- --column 1 --delimiter '\t' --multi --expand
+$ volume: podman volume list --format '{{.Name}}\t{{.Driver}}' --- --column 1 --delimiter '\t' --multi --expand
