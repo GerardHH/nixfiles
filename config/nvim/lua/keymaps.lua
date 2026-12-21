@@ -9,6 +9,7 @@ vim.g.maplocalleader = " "
 -- buffer
 keymap("n", "H", "<CMD>bprevious<CR>", { desc = "Previous buffer" })
 keymap("n", "L", "<CMD>bnext<CR>", { desc = "Next buffer" })
+keymap("n", "<leader>bb", "<C-^>", { desc = "Buffer previous (last used)" })
 
 keymap("n", "<C-h>", "<cmd>wincmd h<CR>", { desc = "Navigate to left nvim window" })
 keymap("n", "<C-j>", "<cmd>wincmd j<CR>", { desc = "Navigate to down nvim window" })
@@ -75,6 +76,13 @@ keymap("n", "<leader>To", "<CMD>tabonly<CR>", { desc = "Tab only (close others)"
 keymap("n", "<leader>Tt", "g<Tab>", { desc = "Tab previous (last used)" })
 keymap("n", "<leader>Th", "<CMD>-tabmove<CR>", { desc = "Tab move left" })
 keymap("n", "<leader>Tl", "<CMD>+tabmove<CR>", { desc = "Tab move right" })
+
+-- Terminal
+local filetypes_keeping_escape = { fzf = true, lazygit = true }
+keymap("t", "<Esc>", function()
+    if filetypes_keeping_escape[vim.bo.filetype] then return "<Esc>" end
+    return "<C-\\><C-n>"
+end, { expr = true, desc = "Terminal leave terminal mode" })
 
 -- View
 keymap("n", "<leader>vh", "<CMD>checkhealth<CR>", { desc = "View health" })

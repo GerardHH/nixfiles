@@ -7,7 +7,9 @@ return {
     event = "LspAttach",
     keys = {
         -- Buffer
-        { "<leader>bb", "<CMD>FzfLua buffers<CR>", desc = "FZF buffers" },
+        -- `<leader>bf` (Buffer find): `<leader>bb` goes back to the previous
+        -- buffer instead (keymaps.lua).
+        { "<leader>bf", "<CMD>FzfLua buffers<CR>", desc = "Buffer find (FZF)" },
         -- FZF
         { "<leader>fB", "<CMD>FzfLua builtin<CR>", desc = "FZF builtin commands" },
         { "<leader>fC", "<CMD>FzfLua commands<CR>", desc = "FZF plugin/user commands" },
