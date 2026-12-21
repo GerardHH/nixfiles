@@ -9,6 +9,8 @@ let
 in
 pkgs.dockerTools.streamLayeredImage {
     name = "devjail-nix";
+    # Dated when the stream script runs, instead of 1970 used as default.
+    created = "now";
     contents = [
         activationPackage
         nix
