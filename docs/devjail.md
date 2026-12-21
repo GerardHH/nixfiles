@@ -5,13 +5,13 @@ boxes nixfiles runs, and what the host needed first. What devjail is and how it
 works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
-Status (2026-12-20): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+Status (2026-12-21): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and 4.1 to 4.3 of the first Rust box. 4.4, the
-launcher, has a first, simple version, tried on the host. Next: 4.5, the fixes
-from the review inside the box. "Planned" below means just that. As parts get
-built, their section turns into how it works. Every claim marked _tested_ was
-tried, the rest comes from documentation or source code, and _to try_ means
-neither.
+launcher, has a first, simple version, tried on the host; 4.5, the fixes from
+the review inside the box, is built; 4.6, the Rust project, is built and
+untried. "Planned" below means just that. As parts get built, their section
+turns into how it works. Every claim marked _tested_ was tried, the rest comes
+from documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -140,17 +140,17 @@ already.
         unpushed commits and the index, reaches nothing outside); what the
         home volume keeps (stays in the box); the token inside (Open 2); user
         namespaces (step 5); the LAN (step 6); no CPU limit.
-   6. **The Rust project, cargo and rustup.** The project has nothing yet
-      (2026-12-20): first its `.devcontainer/devcontainer.json`, an `image:`
-      only, a pinned MCR Rust image; and a `rust-toolchain.toml` with
-      `rust-analyzer` among its components ("The project's
-      `devcontainer.json`" in [The first Rust box](#the-first-rust-box)).
-      Then cargo and rustup in the home volume ("Cargo and rustup" there),
-      rustaceanvim's jump from 6.8.0 to 9.2.2 checked against `lsp.lua`, and
-      the first try's leftovers seen again on the MCR image: no prompt, and
-      nvim's complaints (the MCR image brings git, which the profile lacks).
-      Done when the project builds and rust-analyzer answers in nvim in the
-      box, after a restart too, without fetching the toolchain again.
+   6. **The Rust project, cargo and rustup.** Built (2026-12-21), untried:
+      the project's `.devcontainer/devcontainer.json` (the MCR image pinned
+      by tag) and `rust-toolchain.toml` (1.100.1, with `rust-analyzer`), as
+      proposals; cargo and rustup in the home volume, from the profile
+      ("Cargo and rustup" in [The first Rust box](#the-first-rust-box));
+      rustaceanvim checked (in [nvim's plugins](#nvims-plugins-through-nix)).
+      Left, after a switch, in the box: the project builds, the first start
+      fetches the toolchain into `~/.rustup` and the second doesn't, and
+      rust-analyzer answers in nvim; then the first try's leftovers seen
+      again on the MCR image: no prompt, and nvim's complaints (the MCR image
+      brings git, which the profile lacks). Done when all of that holds.
    7. **A first real session** on the project with the agent; what it teaches
       goes back into the docs.
 5. **Seccomp**, after the core of the Rust box: a profile of our own, see
@@ -179,12 +179,15 @@ is no risk; what the box still guards is the host, the LAN and the model's
 token. That makes it safe to start without the proxy, with the agent still
 asking (below).
 
-- **The project's `devcontainer.json`:** an `image:` only, a pinned
-  `mcr.microsoft.com/devcontainers/rust`, with no features, Dockerfile or
+- **The project's `devcontainer.json`:** an `image:` only,
+  `mcr.microsoft.com/devcontainers/rust:2.1.7-trixie` (image 2.1.7, released
+  2026-11-20; a digest would pin it harder, but needs the registry, which
+  the agent's sandbox can't reach), with no features, Dockerfile or
   `initializeCommand`. The same file serves contributors in VSCode. The
-  toolchain comes from the project's `rust-toolchain.toml`, with
-  `rust-analyzer` among its components: the container profile has
-  `languages.rust.provideTools = false`, so the image brings it.
+  toolchain comes from the project's `rust-toolchain.toml` (1.100.1,
+  `minimal` with `rust-analyzer`, `rust-src`, `rustfmt` and `clippy`): the
+  container profile has `languages.rust.provideTools = false`, so rustup
+  brings it.
 - **The launcher:** the module's `devjail` (see
   [The launcher](../devjail/README.md#the-launcher)), beside
   `bin/nix-devcontainer.sh`, which the work container keeps for now. It reads
@@ -200,15 +203,22 @@ asking (below).
   [git](../devjail/README.md#git-in-a-shared-checkout)); a home volume per
   project, for agent state, bash history and cargo's cache. No nixfiles, no
   `/etc/nix`, no daemon socket. podman's own seccomp profile until step 5.
-- **Cargo and rustup:** the MCR Rust image keeps `CARGO_HOME` and
-  `RUSTUP_HOME` in `/usr/local` (by its Dockerfile as I recall it; check with
-  `podman image inspect`), writable through a group the box's user may not get
-  with `--user`. Whatever lands there goes at every stop, as every start is a
-  new container: the toolchain rustup fetches for `rust-toolchain.toml`, and
-  the crates cargo downloads. So the launcher points both at folders in the
-  home volume (`~/.cargo` and `~/.rustup`, proposed) and keeps
-  `/usr/local/cargo/bin` on `PATH` for `rustup` and `cargo` themselves. The
-  first start then installs the pinned toolchain into the volume, once.
+- **Cargo and rustup:** the MCR Rust image is the official `rust:1-trixie`
+  with the dev-container Rust feature on top, which sets `CARGO_HOME` and
+  `RUSTUP_HOME` to `/usr/local/cargo` and `/usr/local/rustup`, owned by
+  `vscode` and writable through its group `rustlang` (the image's sources on
+  GitHub, read 2026-12-21). Whatever lands there goes at every stop, as every
+  start is a new container: the toolchain rustup fetches for
+  `rust-toolchain.toml`, and the crates cargo downloads. VSCode keeps its
+  container between sessions, which is why a project's `devcontainer.json`
+  usually leaves them alone. So the `devjail-rust` profile sets both to
+  `~/.cargo` and `~/.rustup` in the home volume (`home.sessionVariables`,
+  which `config/bashrc` sources), not the project's file, whose contributors
+  have another home, and not the launcher, which knows no languages; it adds
+  `~/.cargo/bin` at the end of `PATH`. The image's `PATH` keeps
+  `/usr/local/cargo/bin` for `rustup` and its proxies, which take any
+  `RUSTUP_HOME`. The image's own toolchain goes unused, and the first start
+  installs the pinned one into the volume, once (_to try_).
 - **The user:** the profile is built for `ubuntu` in `/home/ubuntu`, and the
   MCR images have `vscode` at uid 1000. The home volume mounted at
   `/home/ubuntu`, with `USER` and `HOME` set to match, covers it: `activate`
@@ -255,8 +265,8 @@ asking (below).
   upstreams (see [git](../devjail/README.md#git-in-a-shared-checkout)); the
   launcher sets `branch.autoSetupMerge = false` in the box. No signing. On the
   host only git in that checkout.
-- **Before the Rust work:** rustaceanvim's jump from 6.8.0 to 9.2.2 (see
-  [nvim's plugins](#nvims-plugins-through-nix)), checked against `lsp.lua`.
+- **rustaceanvim:** checked (2026-12-21), nothing to change; see
+  [nvim's plugins](#nvims-plugins-through-nix).
 
 ### The nixfiles box
 
@@ -398,6 +408,12 @@ flowchart LR
 - **Grammars:** from unstable, as nvim-treesitter is, so its queries fit the
   parsers. nvim-treesitter's spec adds its own `runtime/` (the queries) to the
   runtimepath, so `nvim.nix` takes only the parser plugins.
+- **rustaceanvim** went from 6.8.0 to 9.2.3 in the move, three major versions
+  (checked 2026-12-21). Their breaking changes don't reach our spec in
+  `lsp.lua` (loaded on `ft = "rust"`, no `vim.g.rustaceanvim`): 7.0 drops
+  ra-multiplex, 8.0 reading `.vscode/settings.json` (codesettings.nvim
+  instead), 9.0 nvim 0.11. Its config and the neotest adapter that `dap.lua`
+  loads load headless.
 - **Local plugins:** agent-review, neotest-testmate and nvim.difftool stay
   `dir =` in their specs. Trying a plugin: `dir =` on a clone, or add it to the
   directory.
@@ -441,8 +457,6 @@ flowchart LR
     themselves; lualine and barbecue only know nvim-web-devicons, which
     `MiniIcons.mock_nvim_web_devicons()` stands in for. The specs that name
     nvim-web-devicons as a dependency would name mini.icons instead.
-  - rustaceanvim went from 6.8.0 to 9.2.2 in the move, three major versions:
-    check `lsp.lua` against its changelog.
   - blink v1 schedules the `cmp.*` calls, where v2 returned their result; our
     `<Tab>` function returns `cmp.accept()` and the like (_to try_: accepting
     and jumping through a snippet with `<Tab>`).

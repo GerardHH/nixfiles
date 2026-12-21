@@ -63,7 +63,7 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-20 · devjail
+### 2026-12-21 · devjail
 
 Was "the devbox" until 2026-12-19. A container per project for the agent and me:
 goals, decisions, open questions, experiments and how it works in
@@ -77,24 +77,27 @@ lazy.nvim's old clones (`lazy`, `lazy-rocks`, `lazylazy.nvim` in
 `:checkhealth lazy` warns about. Its open items are in `docs/devjail.md`'s
 "nvim's plugins through Nix": nvim itself from unstable, dropping
 log-highlight.nvim and markdown-table-mode.nvim, mini.icons for
-nvim-web-devicons, rustaceanvim's three major versions, `<Tab>` in blink v1.
-Next (decided 2026-12-18): a first Rust box, step 4 of the plan, for an
-open-source Rust project starting within days. Its experiments are done: the git
-mounts ("To try" 2) and `/nix` as an image podman mounts ("To try" 8, decided
-2026-12-19, with the import of "To try" 7 as the fallback). It's built as a
-module of its own from the start, to publish once it matures (decided
-2026-12-19): the README's "The module" and "The launcher". Step 4 is split into
-sub-steps of a session each, with what "done" means for each; start a session at
-the first one not done. 4.1, the name, is done: `devjail` (decided 2026-12-19).
-4.2, the module's skeleton and the `/nix` image as a flake output, is done
-(2026-12-19; its test: `devjail/tests/image-test.sh`). 4.3, the `devjail-rust`
-profile, is done (2026-12-20). 4.4, the launcher: a first, simple `devjail` is
-built and tried (2026-12-20); its leftovers are in `docs/devjail.md`, step 4.4.
-4.5, the fixes from the agent's review inside the box (its findings in the
-README's "To try" 9), is built (2026-12-20); left: the canary through a real box
-after a switch, what the host serves the box, and the findings still proposed
-as put off (`docs/devjail.md`, step 4.5). Then 4.6, which starts with the Rust project's `devcontainer.json` and
-`rust-toolchain.toml`, as the project has nothing yet.
+nvim-web-devicons, `<Tab>` in blink v1. Next (decided 2026-12-18): a first Rust
+box, step 4 of the plan, for an open-source Rust project starting within days.
+Its experiments are done: the git mounts ("To try" 2) and `/nix` as an image
+podman mounts ("To try" 8, decided 2026-12-19, with the import of "To try" 7 as
+the fallback). It's built as a module of its own from the start, to publish once
+it matures (decided 2026-12-19): the README's "The module" and "The launcher".
+Step 4 is split into sub-steps of a session each, with what "done" means for
+each; start a session at the first one not done. 4.1, the name, is done:
+`devjail` (decided 2026-12-19). 4.2, the module's skeleton and the `/nix` image
+as a flake output, is done (2026-12-19; its test:
+`devjail/tests/image-test.sh`). 4.3, the `devjail-rust` profile, is done
+(2026-12-20). 4.4, the launcher: a first, simple `devjail` is built and tried
+(2026-12-20); its leftovers are in `docs/devjail.md`, step 4.4. 4.5, the fixes
+from the agent's review inside the box (its findings in the README's "To try"
+9), is built (2026-12-20); left: the canary through a real box after a switch,
+what the host serves the box, and the findings still proposed as put off
+(`docs/devjail.md`, step 4.5). 4.6, the Rust project (`run-rs`), is built
+(2026-12-21): its `devcontainer.json` and `rust-toolchain.toml` as proposals in
+`/tmp/claude-1000/run-rs`, cargo and rustup in the home volume from the
+`devjail-rust` profile, rustaceanvim checked; left: trying it in the box after a
+switch (`docs/devjail.md`, step 4.6).
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).

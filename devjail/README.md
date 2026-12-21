@@ -999,22 +999,23 @@ yet is marked _not yet_ below.
 4. **The image:** evaluate the tag of the profile's `/nix` image; when
    `podman image exists` says no, build its stream script and load it.
 5. **Join or start:** when the project's box runs already (a name fixed by the
-   project's path), `podman exec` a shell in it, so a second tmux pane joins
-   the same box. Otherwise `podman run --rm` with the arguments of
+   project's path), `podman exec` a shell in it, so a second tmux pane joins the
+   same box. Otherwise `podman run --rm` with the arguments of
    [The first Rust box](../docs/devjail.md#the-first-rust-box) and
    [Starting a box](#starting-a-box): the mounts, `--memory` with
    `--memory-swap` the same, `--pids-limit`, `--no-hosts`, `--userns keep-id`,
-   `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `CARGO_HOME`,
-   `RUSTUP_HOME`, `GIT_CONFIG_COUNT` with `branch.autoSetupMerge = false`
-   ([git](#git-in-a-shared-checkout)), and the project's `containerEnv`.
-   Built: the checkout at its host path, the box's main process a `sleep`,
-   each shell a `podman exec` of a login shell in the current directory. When
-   the last one exits, the launcher stops the box. The home volume is mounted
-   with `nocopy`: podman otherwise fills a new volume with what the base image
-   has at that path, and on `ubuntu:24.04` that's Ubuntu's skeleton in
-   `/home/ubuntu`, whose `.bashrc` made `activate` fail (seen 2026-12-20; the
-   MCR image's user lives in `/home/vscode`, so the test didn't hit it).
-   `CARGO_HOME` and `RUSTUP_HOME`: _not yet_ (step 4.6).
+   `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `GIT_CONFIG_COUNT`
+   with `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)), and
+   the project's `containerEnv`. Built: the checkout at its host path, the box's
+   main process a `sleep`, each shell a `podman exec` of a login shell in the
+   current directory. When the last one exits, the launcher stops the box. The
+   home volume is mounted with `nocopy`: podman otherwise fills a new volume
+   with what the base image has at that path, and on `ubuntu:24.04` that's
+   Ubuntu's skeleton in `/home/ubuntu`, whose `.bashrc` made `activate` fail
+   (seen 2026-12-20; the MCR image's user lives in `/home/vscode`, so the test
+   didn't hit it). `CARGO_HOME` and `RUSTUP_HOME` aren't the launcher's: the
+   Rust profile sets them, in the home volume ("Cargo and rustup" in
+   [The first Rust box](../docs/devjail.md#the-first-rust-box)).
 6. **In a new box:** `activate`, then `postCreateCommand` (at every start, as
    every start is a new container; fine when it's quick and can repeat), then
    the self-check, then a login shell.
