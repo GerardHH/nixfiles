@@ -73,6 +73,31 @@ in
                 touch "$out"
             '';
 
+    # devjail push against a bare repository as the remote, and what a box
+    # can plant in the checkout's .git (tests/push-test.sh says what it
+    # checks). Needs no tmux or network; the popup itself is tried on the
+    # host. ../. is the devjail folder, with launcher.sh and host-shell.bash.
+    push =
+        pkgs.runCommand "devjail-push-check"
+            {
+                nativeBuildInputs = [
+                    pkgs.git
+                    pkgs.less
+                ];
+            }
+            ''
+                bash ${./push-test.sh} ${../.}
+                touch "$out"
+            '';
+
+    # The launcher's EXIT trap, with stand-ins for podman and tmux, ended
+    # normally, by die and by signals (tests/exit-test.sh says what it
+    # checks).
+    exit = pkgs.runCommand "devjail-exit-check" { } ''
+        bash ${./exit-test.sh} ${../.}
+        touch "$out"
+    '';
+
     nix-image =
         pkgs.runCommand "devjail-nix-image-check"
             {

@@ -47,7 +47,7 @@ Called "the devbox" until 2026-12-19, as older commits name it.
 | Agents      | Copilot for work, Claude for personal projects, fixed per box.                                                        |
 | Checkout    | One per project, mounted into the box, nixfiles included.                                                             |
 | `.git`      | Writable in the box, so I can stage from nvim there, but for the files that make the host's git run something.        |
-| Credentials | No ssh keys in the box. The open part is [how to push and sign](#credentials).                                        |
+| Credentials | No ssh keys in the box. Pushing goes through [a popup on the host](#credentials); signing is open.                    |
 | Agents' own | A simple agent config in the box: the container is the security, so no permission rules, no second sandbox.           |
 | Network     | None but a proxy with a list of hosts. The list is per project and kept outside the project's repository.             |
 | Proxy       | Squid, with glue of our own; not one we write ([why](#network)).                                                      |
@@ -56,11 +56,9 @@ Called "the devbox" until 2026-12-19, as older commits name it.
 
 ### Open
 
-1. **Pushing and signing.** Proposed: a key in the host's tmux that opens a
-   popup on the host, which also signs the commits where a project wants that,
-   see [Credentials](#credentials). To decide with the first box that needs it:
-   pushing at step 7 (the Rust box pushes from a host shell until then),
-   signing at step 8.
+1. **Signing.** Pushing is built (2026-12-22): `devjail push` in a tmux popup
+   on the host, see [Credentials](#credentials). Signing the commits in that
+   popup, where a project wants that, is proposed there; to decide at step 8.
 2. **The model's token.** Added by the proxy (proposed, if it works with both
    agents), or inside the box; see [The model's token](#the-models-token).
    Squid can't add it without opening TLS, so that would be a second, small
@@ -91,9 +89,14 @@ on the host. Each can change the design.
    namespaces, which the profile denies.
 4. A project's own image with our own `podman run` arguments: what its build and
    tests miss.
-5. The tmux popup: whether `pane_current_path` of a pane that runs podman is the
-   project's directory. And whether signing works in it, with whatever the key
-   asks for (passphrase, touch).
+5. The tmux popup on the host (built 2026-12-22): the pane's mark, `M-g`, the
+   popup and a push from it, as tmux can't run in Claude's sandbox (no Unix
+   sockets). The mark took the place of `pane_current_path`, which would give
+   the launcher's directory, not the box shell's. First try (2026-12-22): `M-g`
+   opened the popup, and push stopped at the empty alternates file Claude
+   Code's sandbox left (see "Credentials"), which passes now; left, a push from
+   it. Later, whether signing works in it, with whatever the key asks for
+   (passphrase, touch).
 6. `get-clipboard off` in the host's tmux (set 2026-12-12; copying still
    works, _tested_): that a clipboard read from a pane gets no answer.
 7. Done (2026-12-19): filling a box's `/nix` volume from the host, with
@@ -633,8 +636,8 @@ git status, commits and staging a hunk as gitsigns does all work:
     real.
 - **No upstreams** (to see how it feels), as they're the config writes of daily
   work: the first push of a new branch, a branch checked out from the remote.
-  The popup, or a host shell until then, pushes with `-c push.default=current`,
-  which creates the branch on the remote at its first push and writes no config.
+  `devjail push` pushes the commit to `refs/heads/<branch>` by name, which
+  creates the branch on the remote at its first push and writes no config.
   Signing (`commit-tree -S`, `update-ref`; the key from the host's global
   config) touches only objects and refs too. The launcher sets
   `branch.autoSetupMerge = false` in the box through `GIT_CONFIG_COUNT`, so a
@@ -748,13 +751,73 @@ I commit in the box is there for the host at once.
 | Keys mounted in the box                     | Total: the agent can copy them.                                                                                                               | High                       |
 | The host's ssh agent forwarded              | Keys can't be copied, but the agent can use them for everything they open, as long as the box runs.                                           | High                       |
 | An ssh agent of its own, one limited key    | `ssh-add -c` asks per use, `-h` ties the key to one host, a deploy key to one repository. ssh becomes a second way out, past the proxy's log. | Middle, a prompt each time |
-| **A tmux popup on the host** (proposed)     | None: no key, socket or request path in the box.                                                                                              | High: one key, same window |
+| **A tmux popup on the host** (built)        | None: no key, socket or request path in the box.                                                                                              | High: one key, same window |
 
-The popup: the box runs in a pane of the host's tmux. A binding there opens
-`tmux display-popup` in the project's directory, on the host, running `git push`
-or lazygit with the host's keys. It closes when done. The agent can't press it,
-as it has no access to the host's tmux.
+The popup (built 2026-12-22, `devjail push` and `devjail popup` in
+`launcher.sh`): the box runs in a pane of the host's tmux, and while a shell of
+the box runs there the launcher marks that pane with the checkout
+(`@devjail_checkout`, a pane option), and unmarks it however the launcher ends,
+Ctrl+C and a closed pane included ([The launcher](#the-launcher), step 8). A
+binding in the host's tmux reads the mark and opens `tmux display-popup` running
+`devjail push` on the host, with the host's keys; in a pane without the mark it
+says there's no box. The popup closes on Enter once the push is done. The agent
+can't press the key or set the mark, as it has no way to the host's tmux. In
+nixfiles the binding is `M-g` in `config/tmux/tmux.conf`, elsewhere one line of
+one's own:
+`bind -n M-g run-shell -b 'devjail popup "#{client_name}" "#{pane_id}"'`.
+`devjail push` also works in a host shell in the checkout.
 
+What `devjail push` does, taking nothing the box can fake:
+
+- Fetches the remote first, so the box sees fresh `origin/*` to rebase onto.
+  The remote is `origin`, or the only one in `.git/config`, or `--remote`;
+  never one git would take from the legacy `.git/remotes` or `.git/branches`,
+  which the box can write. Then it asks the remote for its branches
+  (`ls-remote`), as `refs/remotes` is the box's to rewrite.
+- Takes the checked-out branch and its commit once, so what's shown is what's
+  pushed, even when the box commits on meanwhile. A detached HEAD is refused.
+- Shows the branch, the remote, and the commits the remote lacks (those on
+  none of its branches), with their authors; `d` and `s` show them with diff or
+  stat in `less`, `p` pushes, anything else doesn't (`y` too, which pushed
+  until 2026-12-22).
+- A branch the remote has at a commit ours lacks, after an amend or a rebase
+  in the box, or someone else's push: the summary says it needs a force push
+  and lists what the remote's branch loses; `r` shows the two as a
+  `git range-diff` in `less`; `P` pushes it, while `p` says it needs `P` and
+  asks again (built 2026-12-22). A separate key, so pushing out of habit
+  never overwrites. `P` on a fast-forward pushes it as `p` does. On the
+  remote's default branch, as its own `HEAD` names it (`ls-remote
+  --symref`), not the box's `refs/remotes`, the summary adds a warning, and
+  `P` works as on any branch. Refused there at first (2026-12-22), which
+  blocked amending on `main` in tsk, where `main` is the only branch; a
+  forge's branch protection guards shared ones.
+- Pushes that commit by its hash to `refs/heads/<branch>`, with
+  `--force-with-lease` on the remote's state it showed (none, for a new
+  branch), so a remote that moved meanwhile refuses, a force push included.
+- Shows the real commits: replace refs off (`GIT_NO_REPLACE_OBJECTS`),
+  `.mailmap` off, and the commit-graph and bitmaps off, files in `.git` the box
+  writes and git trusts for parents and reachability. Control characters in
+  commit text show as `?`, so escape codes in a message can't hide lines of the
+  summary.
+- Refuses a symlink anywhere in `.git` (the host's git would write refs,
+  reflogs or packs through it), `objects/info/alternates` with entries (it
+  shows them; to push, remove the file), a `shallow` file, and Git LFS (its
+  pre-push hook is off here, and `.lfsconfig`, which says where the objects
+  go, is the box's). An alternates file with only empty lines and `#`
+  comments passes, as git skips those: Claude Code's sandbox leaves an empty
+  one behind as a mount point, with other empty placeholders in `.git`
+  (`config.worktree`, `remotes`, `lfs`, …) and `.claude-sandbox-noreplace`
+  folders (seen in tsk, 2026-12-21). No subcommands to show, remove or fill
+  it (decided 2026-12-22): the refusal shows it, `rm` removes it, and an
+  entry has no use here, as the box sees nothing outside the checkout.
+- Runs git with the guard's settings, read from `host-shell.bash`: no hooks, no
+  submodules. When the commits move a submodule it warns that the submodule's
+  commit must be on its remote first, as it doesn't push submodules.
+- _Tested_ by `tests/push-test.sh` (2026-12-22), without tmux. The tmux side is
+  _to try_ on the host ("To try" 5).
+- Not yet: signing (below), Git LFS and submodules. A race left:
+  between its checks and git's writes the box could swap a folder in `.git`
+  for a symlink, timed just so.
 - lazygit later, a script of our own first (2026-12-22): lazygit reads
   `<git dir>/lazygit.yml`, which the box can write, and `.lazygit.yml` in
   every folder above the repository up to `/`, skipping those tracked by an
@@ -799,8 +862,9 @@ sequenceDiagram
 ```
 
 - It shows the commits and their diff before pushing, as the agent can commit.
-- The key belongs to the Alt layer, see `README.md`.
-- Fetching goes the same way.
+- The key belongs to the Alt layer, see `README.md`: `M-g`, taken from
+  readline's `glob-complete-word`.
+- Fetching: every push fetches first; with nothing to push, that's all it does.
 
 Signing doesn't go in the box either. A signature says a commit is mine, and
 with the key or its agent in reach, the coding agent could sign anything as me.
@@ -958,7 +1022,26 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     ("To try" 8). nixfiles' `nix-image-container` builds the stream script of
     our profile's image. Evaluated outside nix's daemon and checked against
     the container image's outputs in the store (2026-12-19); the build is to
-    run on the host. `devjail-host-shell` (2026-12-20) runs
+    run on the host. `devjail-push` (2026-12-22) runs `tests/push-test.sh`:
+    `devjail push` against a bare repository as the remote, with a new
+    branch, a fast-forward, "n" and "y", nothing to push; an amend, a rebase
+    and someone else's push, which "p" doesn't push and "P" does, a remote
+    that moves before "P" (the lease refuses) and an amended default branch
+    (a warning, then the same keys); hooks and a planted submodule's config
+    don't run; replace refs, `.mailmap` and escape codes in a message don't
+    change what's shown; a detached HEAD, a symlink in `.git`, alternates with
+    an entry (shown), a shallow file, Git LFS and a remote only in
+    `.git/remotes` are refused, while alternates without entries pass;
+    `--wait` waits for Enter. 45
+    checks, all passed outside nix's sandbox (2026-12-22). `devjail-exit`
+    (2026-12-22) runs `tests/exit-test.sh`: the launcher's "On exit" section,
+    taken from `launcher.sh` as it is, with stand-ins for podman and tmux,
+    ended normally, by a refusal and by SIGINT, SIGTERM and SIGHUP to its
+    process group. The pane is unmarked every time, an unfinished box is
+    stopped, the last-one-out stop runs, the scratch log goes, and the exit
+    status stays; with nothing to undo, nothing runs. 11 checks, all passed
+    outside nix's sandbox (2026-12-22).
+    `devjail-host-shell` (2026-12-20) runs
     `tests/host-shell-test.sh`, the host's side of the planted-repository
     defence against a canary, with bash and git only: without the guard both
     layouts fire (so the canary works), `safe.bareRepository=explicit` stops
@@ -1073,7 +1156,9 @@ yet is marked _not yet_ below.
    with `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)), and
    the project's `containerEnv`. Built: the checkout at its host path, the box's
    main process a `sleep`, each shell a `podman exec` of a login shell in the
-   current directory. When the last one exits, the launcher stops the box. The
+   current directory. While a shell runs in a tmux pane, the launcher marks the
+   pane with the checkout for the push popup ([Credentials](#credentials)).
+   When the last one exits, the launcher stops the box. The
    home volume is mounted with `nocopy`: podman otherwise fills a new volume
    with what the base image has at that path, and on `ubuntu:24.04` that's
    Ubuntu's skeleton in `/home/ubuntu`, whose `.bashrc` made `activate` fail
@@ -1090,6 +1175,18 @@ yet is marked _not yet_ below.
    (step 5) denies
    them, it reports whether user namespaces work, without stopping. A failed
    check stops the box. Built, except "no host paths but the project".
+8. **On every way out** (2026-12-22): one EXIT trap, set first thing, which
+   bash runs on a normal exit, on a refusal, and when Ctrl+C, SIGTERM or the
+   SIGHUP of a closed or respawned tmux pane ends the launcher, where the
+   code after the signal never runs (_tested_). It unmarks the pane; stops a
+   box it started that has had no shell yet, as one left half set up by a
+   Ctrl+C during `activate` or the self-check would be joined by the next
+   `devjail`, which runs neither; stops the box when the last shell leaves,
+   also when a closed pane ended it; and removes `activate`'s log unless it's
+   kept for a failure. While a shell runs, Ctrl+C reaches the box's shell, not
+   the launcher (`podman exec --tty` passes it on as a key). _To try_ on the
+   host: whether the box's shell ends when its pane closes, which the last
+   shell's stop counts on.
 
 ## What we learned
 

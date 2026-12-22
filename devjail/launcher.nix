@@ -11,6 +11,7 @@
     gnugrep,
     gnused,
     jq,
+    less,
 }:
 writeShellApplication {
     name = "devjail";
@@ -23,6 +24,7 @@ writeShellApplication {
         gnugrep
         gnused
         jq
+        less
     ];
     # The script's commands for the box are in single quotes on purpose, so
     # they expand in the box. Its own file-wide directive doesn't reach here,

@@ -108,11 +108,18 @@ starts; left: a `Cargo.toml` (`cargo init`), then rust-analyzer without errors,
 and the toolchain after a restart (`docs/devjail.md`, step 4.6). A second shell
 keeps it since the `bashrc.d` fix (tested 2026-12-21). Built (2026-12-22): the
 host guard loads with `eval "$(devjail init bash)"` and keeps the host's git out
-of submodules and hooks, as a planted submodule got past the pin. Next, both
-proposed in `devjail/README.md`: an inventory of the checkout's other
-repositories, for real submodules ("git in a shared checkout"; open: refuse or
-warn at a start), and the push popup as `devjail push` with the pane marked by
-the launcher (lazygit in it later, "Credentials").
+of submodules and hooks, as a planted submodule got past the pin. Built
+(2026-12-22): the push popup, `M-g` in a box's tmux pane running `devjail push`
+on the host ("Credentials" in `devjail/README.md`); its test passes without
+tmux. Tried on the host (2026-12-22): the popup opens; push stopped at an empty
+`objects/info/alternates` Claude Code's sandbox left in tsk's `.git`, which now
+passes (with entries it's shown and refused). Built (2026-12-22): `p` pushes,
+`P` force-pushes a branch an amend or a rebase rewrote (the default branch with
+a warning, as refusing it blocked amending on tsk's `main`); its test passes.
+Left: a push and a force push from the popup. Next, proposed in
+`devjail/README.md`: an inventory of the checkout's other repositories, for real
+submodules ("git in a shared checkout"; open: refuse or warn at a start);
+lazygit in the popup later.
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).

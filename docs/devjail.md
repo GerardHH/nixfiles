@@ -289,9 +289,10 @@ asking (below).
 - **Prompts:** auto mode, not bypass, as nothing limits the network yet (see
   [Agent config](../devjail/README.md#agent-config)). The model's token is
   inside: `/login` once in the box, kept in its home volume.
-- **git:** pushing from a host shell, with
-  `git -c core.hooksPath=/dev/null -c push.default=current push origin`, and no
-  upstreams (see [git](../devjail/README.md#git-in-a-shared-checkout)); the
+- **git:** pushing with `devjail push`, from `M-g` in the box's tmux pane or
+  in a host shell in the checkout (2026-12-22; before, by hand with
+  `git -c core.hooksPath=/dev/null -c push.default=current push origin`), and
+  no upstreams (see [git](../devjail/README.md#git-in-a-shared-checkout)); the
   launcher sets `branch.autoSetupMerge = false` in the box. No signing. On the
   host only git in that checkout.
 - **rustaceanvim:** checked (2026-12-21), nothing to change; see

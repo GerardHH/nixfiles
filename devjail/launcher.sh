@@ -12,6 +12,8 @@
 #   devjail unlock [checkout]
 #   devjail remove <checkout>
 #   devjail init bash
+#   devjail push [--remote <name>] [checkout]
+#   devjail popup <tmux client> <tmux pane>
 #
 #   Run it on the host, in a git checkout. The checkout is mounted at the same
 #   path in the box, and the shell starts in the current directory. A second
@@ -40,6 +42,20 @@
 #   checkout that has had a box, it keeps git from finding a repository the
 #   box planted there, from going into submodules and from running hooks
 #   (host-shell.bash says how).
+#
+#   push: fetches, shows the commits the checkout's branch would push, and
+#   pushes them when I say so (p), on the host with my keys. The branch is the
+#   one checked out, the remote origin (or the only one in .git/config, or
+#   --remote). A branch rewritten by an amend or a rebase also shows what the
+#   remote's branch loses, and is pushed only with P (a force push, with a
+#   lease), with a warning on the remote's default branch. Never into
+#   submodules, without hooks, and without Git LFS (refused for now). The
+#   checkout is the one around the current directory, or the folder given.
+#
+#   popup: for a key in the host's tmux, e.g.
+#     bind -n M-g run-shell -b 'devjail popup "#{client_name}" "#{pane_id}"'
+#   In a pane where devjail runs a box, it opens a popup with devjail push for
+#   that box's checkout; elsewhere it says there's none.
 #
 # Settings:
 #   ~/.config/devjail/settings.json (or under $XDG_CONFIG_HOME), as the host's
@@ -89,9 +105,65 @@ die() {
     exit 1
 }
 
+# --- On exit --------------------------------------------------------------------
+# One EXIT trap for the whole launcher, set here, once: bash runs it on a
+# normal exit and on die, and also when Ctrl+C, SIGTERM or the SIGHUP of a
+# closed or respawned tmux pane ends the launcher (tested 2026-12-22), where
+# the code after the signal never runs. Another trap would replace it, so what
+# needs undoing goes in these variables instead, and each step undoes only
+# what was done.
+
+# True while the pane carries the checkout (mark_pane).
+pane_marked=false
+# A box this launcher started that has had no shell yet. Stopped half set up,
+# before activate or the self-check passed, it would be joined by the next
+# devjail, which runs neither.
+unfinished_box=""
+# True while a shell of this launcher runs in the box, so the last one out
+# stops it even when a closed pane ended the launcher (stop_if_last_out).
+shell_open=false
+# activate's log while it's only scratch.
+scratch_activate_log=""
+
+on_exit() {
+    unmark_pane
+    if [[ -n ${unfinished_box} ]]; then
+        podman stop --time 0 "${unfinished_box}" >/dev/null 2>&1 || true
+    fi
+    if [[ ${shell_open} == true ]]; then
+        stop_if_last_out
+    fi
+    if [[ -n ${scratch_activate_log} ]]; then
+        rm --force "${scratch_activate_log}"
+    fi
+}
+trap on_exit EXIT
+
+# Marks the tmux pane the launcher runs in with the checkout while a shell of
+# the box runs there: devjail popup, the host's key for pushing, reads it. Only
+# the host's tmux sets it; the box has no way to the tmux server. Outside tmux
+# it does nothing.
+mark_pane() {
+    [[ -n ${TMUX:-} && -n ${TMUX_PANE:-} ]] || return 0
+    command -v tmux >/dev/null || return 0
+    if tmux set-option -p -t "${TMUX_PANE}" @devjail_checkout "${project_root}" 2>/dev/null; then
+        pane_marked=true
+    fi
+}
+# Also from on_exit, so a host shell left in the pane after Ctrl+C or a
+# failure doesn't offer a push.
+unmark_pane() {
+    [[ ${pane_marked} == true ]] || return 0
+    tmux set-option -p -u -t "${TMUX_PANE}" @devjail_checkout 2>/dev/null || true
+    pane_marked=false
+}
+
 # --- Shared by the start and the subcommands --------------------------------
 
 checkouts_file="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/checkouts"
+
+# This script, for the popup to run again.
+launcher_path="$(realpath "${BASH_SOURCE[0]}")"
 
 # The guard init prints. launcher.nix puts its store path in place of the
 # placeholder; run from the devjail folder itself (tests, trying a change),
@@ -260,6 +332,362 @@ remove_checkout() {
     say "removed ${checkout_root}"
 }
 
+# --- Pushing from the host ----------------------------------------------------
+# devjail push runs git on the host, with my keys, in a checkout whose .git the
+# box writes. So it takes nothing the box can fake: the remote's state comes
+# from the remote itself (ls-remote), not from refs/remotes; replace refs,
+# .mailmap, the commit-graph and bitmaps are off, as they change what's shown
+# or walked; it refuses symlinks in .git, alternates and shallow files; it
+# pushes the commit it showed, with a lease on the remote's state it showed,
+# over a rewritten branch only on P;
+# commit text is shown with control characters made harmless, as escape codes
+# in a message could hide lines of the summary; and it never goes into
+# submodules or runs hooks ("Credentials" in devjail/README.md).
+
+# The guard's settings (host-shell.bash's DEVJAIL_GIT_SETTINGS), read from its
+# file rather than kept twice, as key=value lines. Without eval: the array's
+# lines between its parentheses, one setting each.
+read_guard_settings() {
+    sed --quiet '/^DEVJAIL_GIT_SETTINGS=(/,/^)/{/^DEVJAIL_GIT_SETTINGS=(/d;/^)/d;s/^ *//;p;}' "${host_shell_file}"
+}
+
+# Sets push_git_options: -c for each of the guard's settings and for what
+# only pushing needs.
+set_push_git_options() {
+    local guard_settings=() guard_setting
+    mapfile -t guard_settings < <(read_guard_settings)
+    ((${#guard_settings[@]} > 0)) || die "no git settings in ${host_shell_file}: the package is broken"
+    push_git_options=()
+    for guard_setting in "${guard_settings[@]}"; do
+        [[ ${guard_setting} =~ ^[A-Za-z][A-Za-z.]*=.+$ ]] || die "odd setting in ${host_shell_file}: ${guard_setting}"
+        push_git_options+=(-c "${guard_setting}")
+    done
+    # log.mailmap: .mailmap is the box's file, and could show my name on its
+    # commits. core.commitGraph and the bitmaps: files in .git the box can
+    # write, which git trusts for parents and reachability. gc and
+    # maintenance: nothing long-running or pruning in a popup.
+    push_git_options+=(
+        -c log.mailmap=false
+        -c core.commitGraph=false
+        -c pack.useBitmaps=false
+        -c push.useBitmaps=false
+        -c gc.auto=0
+        -c maintenance.auto=false
+    )
+}
+
+# git on the checkout's own .git, whatever the environment says.
+# GIT_NO_REPLACE_OBJECTS: refs/replace is the box's to write, and would show
+# one commit in place of another.
+push_git() {
+    GIT_NO_REPLACE_OBJECTS=1 git --git-dir="${push_git_directory}" --work-tree="${push_checkout_root}" "${push_git_options[@]}" "$@"
+}
+
+# Makes control characters but tab and newline visible as '?', so text from a
+# commit can't move the cursor, erase lines or recolour what's around it.
+sanitize_text() {
+    tr '\000-\010\013-\037\177' '?'
+}
+
+# The commits about to be pushed, newest first, for the summary and the views.
+# Without colour, as sanitize_text would mangle git's own escape codes.
+show_new_commits() {
+    push_git log --no-color --no-mailmap --no-textconv --no-ext-diff "$@" \
+        "${local_commit}" --not "${known_remote_heads[@]}" | sanitize_text
+}
+
+# The commits a force push takes off the remote's branch, newest first: those
+# on the remote's branch that the local one lacks.
+show_lost_commits() {
+    push_git log --no-color --no-mailmap --no-textconv --no-ext-diff "$@" \
+        "${remote_branch_commit}" --not "${local_commit}" | sanitize_text
+}
+
+# The remote's branch against the local one, commit by commit, so an amend or
+# a rebase shows what changed in each commit rather than the whole diff. The
+# two ranges spelled out, as remote...local needs a merge base, which a
+# rewritten root commit has none of. Notes off: refs/notes is the box's.
+show_range_diff() {
+    push_git range-diff --no-color --no-notes \
+        "${local_commit}..${remote_branch_commit}" "${remote_branch_commit}..${local_commit}" | sanitize_text
+}
+
+# Shows a view in less, from the launcher's PATH. The text has no escape
+# codes left, so a -R in my LESS does no harm.
+page_text() {
+    less --chop-long-lines
+}
+
+push_checkout() {
+    local given_folder="" remote_name=""
+    while (($# > 0)); do
+        case "$1" in
+        --remote)
+            (($# >= 2)) || die "--remote needs a name"
+            remote_name="$2"
+            shift 2
+            ;;
+        --*) die "devjail push: unknown option $1" ;;
+        *)
+            [[ -z ${given_folder} ]] || die "devjail push takes one checkout"
+            given_folder="$1"
+            shift
+            ;;
+        esac
+    done
+
+    push_checkout_root="$(resolve_checkout "${given_folder}")"
+    push_git_directory="${push_checkout_root}/.git"
+    # What would point git elsewhere than the checkout's own .git and its
+    # objects. GIT_DIR and GIT_WORK_TREE lose to the options anyway.
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+        GIT_COMMON_DIR GIT_NAMESPACE GIT_SHALLOW_FILE GIT_REPLACE_REF_BASE
+    set_push_git_options
+
+    # A symlink in .git would have the host's git write refs, reflogs or packs
+    # through it, outside the checkout. git never makes one itself.
+    local planted_link
+    planted_link="$(find "${push_git_directory}" -type l -print -quit)"
+    [[ -z ${planted_link} ]] ||
+        die "${planted_link} is a symlink; git on the host would write through it. Look at it, remove it, then push again"
+    # Alternates would let a push send objects of another repository on the
+    # host. An alternates file without entries passes: git skips empty lines
+    # and lines starting with #, and Claude Code's sandbox leaves an empty one
+    # behind as a mount point (with .claude-sandbox-noreplace folders beside
+    # it; seen 2026-12-21). Any other line is refused, and shown (the first
+    # ten, made harmless), so I can judge it without opening the file.
+    local alternates_file="${push_git_directory}/objects/info/alternates"
+    if [[ -e ${alternates_file} ]]; then
+        [[ -f ${alternates_file} ]] ||
+            die "${alternates_file} isn't a file. Look at it, remove it, then push again"
+        local alternates_entries
+        alternates_entries="$(grep --text --invert-match --extended-regexp '^(#|$)' "${alternates_file}" || true)"
+        if [[ -n ${alternates_entries} ]]; then
+            say "${alternates_file} points git at objects outside the checkout:"
+            head --lines 10 <<<"${alternates_entries}" | sanitize_text | indent_lines
+            die "devjail push won't push with alternates. Remove the file (rm ${alternates_file}), then push again"
+        fi
+    fi
+    # A shallow file hides history from what's shown.
+    [[ ! -e ${push_git_directory}/shallow ]] ||
+        die "${push_git_directory}/shallow exists: devjail push doesn't handle shallow checkouts"
+
+    # The branch the box has checked out, and its commit, taken once: what's
+    # shown is what's pushed, even if the box commits on meanwhile.
+    local branch_ref branch_name
+    branch_ref="$(push_git symbolic-ref --quiet HEAD)" ||
+        die "HEAD is detached: check out a branch in the box, then push again"
+    branch_name="${branch_ref#refs/heads/}"
+    if [[ ${branch_ref} != refs/heads/* ]] || ! push_git check-ref-format --branch "${branch_name}" >/dev/null 2>&1; then
+        die "HEAD points at ${branch_ref}, not a branch"
+    fi
+    local_commit="$(push_git rev-parse --verify --quiet "${branch_ref}^{commit}")" ||
+        die "${branch_name} has no commits yet"
+
+    # The remote, from .git/config only, which the box can't write while it
+    # runs: a remote git would otherwise take from the legacy .git/remotes or
+    # .git/branches files is the box's.
+    local configured_remotes=() remote_url_key
+    while read -r remote_url_key _; do
+        remote_url_key="${remote_url_key#remote.}"
+        remote_url_key="${remote_url_key%.url}"
+        [[ " ${configured_remotes[*]} " == *" ${remote_url_key} "* ]] || configured_remotes+=("${remote_url_key}")
+    done < <(push_git config --local --get-regexp '^remote\..*\.url$' || true)
+    if [[ -z ${remote_name} ]]; then
+        if [[ " ${configured_remotes[*]} " == *" origin "* ]]; then
+            remote_name=origin
+        elif ((${#configured_remotes[@]} == 1)); then
+            remote_name="${configured_remotes[0]}"
+        elif ((${#configured_remotes[@]} == 0)); then
+            die "${push_git_directory}/config has no remote; add one on the host (devjail unlock, git remote add, devjail lock)"
+        else
+            die "several remotes and no origin (${configured_remotes[*]}): name one with --remote"
+        fi
+    fi
+    [[ " ${configured_remotes[*]} " == *" ${remote_name} "* ]] ||
+        die "no remote ${remote_name} in ${push_git_directory}/config"
+    local push_url
+    push_url="$(push_git remote get-url --push "${remote_name}")"
+
+    # Fetched first, so the box sees the remote's branches to rebase onto,
+    # and the host has the objects to compare with. Then the remote's own
+    # word on its branches, as the box can rewrite refs/remotes at any time.
+    say "fetching ${remote_name} (${push_url})"
+    push_git fetch --no-recurse-submodules --no-write-fetch-head --quiet "${remote_name}" ||
+        die "fetching ${remote_name} failed"
+    local remote_heads
+    remote_heads="$(push_git ls-remote "${remote_name}" 'refs/heads/*')" ||
+        die "listing the branches of ${remote_name} failed"
+    local remote_branch_commit="" remote_head_commit remote_head_ref
+    known_remote_heads=()
+    while read -r remote_head_commit remote_head_ref; do
+        [[ -n ${remote_head_commit} ]] || continue
+        if [[ ${remote_head_ref} == "${branch_ref}" ]]; then
+            remote_branch_commit="${remote_head_commit}"
+        fi
+        if push_git cat-file -e "${remote_head_commit}^{commit}" 2>/dev/null; then
+            known_remote_heads+=("${remote_head_commit}")
+        elif [[ ${remote_head_ref} == "${branch_ref}" ]]; then
+            die "${remote_name}'s ${branch_name} moved while fetching; push again"
+        fi
+    done <<<"${remote_heads}"
+
+    if [[ ${remote_branch_commit} == "${local_commit}" ]]; then
+        say "fetched; ${branch_name} is the same on ${remote_name}, nothing to push"
+        return 0
+    fi
+    # The remote's branch at a commit ours lacks: an amend or a rebase in the
+    # box rewrote it, or someone else pushed to it. Pushing then overwrites
+    # the remote's branch, so it takes P rather than p, and the summary lists
+    # what the remote's branch loses.
+    local needs_force=false rewrites_default_branch=false
+    if [[ -n ${remote_branch_commit} ]] && ! push_git merge-base --is-ancestor "${remote_branch_commit}" "${local_commit}"; then
+        needs_force=true
+        # A rewrite of the remote's default branch gets a warning, not a
+        # refusal (refused until 2026-12-22, which blocked amending on main
+        # in a project of my own, where main is the only branch). P, the
+        # list of what it loses and the lease stay as for any branch; a
+        # forge's branch protection guards shared ones. The remote's own
+        # HEAD names it, not refs/remotes/<remote>/HEAD, which is the box's.
+        # Without an answer, or a remote without a HEAD, no warning: it's
+        # only that, and the push itself would show a remote that's down.
+        local remote_head_listing default_branch_ref
+        remote_head_listing="$(push_git ls-remote --symref "${remote_name}" HEAD 2>/dev/null)" || remote_head_listing=""
+        default_branch_ref="$(sed --quiet 's/^ref: \(refs\/heads\/[^[:space:]]*\)[[:space:]]\{1,\}HEAD$/\1/p' <<<"${remote_head_listing}")"
+        [[ ${default_branch_ref} != "${branch_ref}" ]] || rewrites_default_branch=true
+    fi
+
+    # devjail push doesn't handle Git LFS yet: its pre-push hook is off here,
+    # and .lfsconfig, which says where the objects go, is the box's file.
+    if push_git grep --quiet --fixed-strings 'filter=lfs' "${local_commit}" -- ':(glob)**/.gitattributes' 2>/dev/null; then
+        die "${branch_name} uses Git LFS, which devjail push doesn't handle yet"
+    fi
+
+    local commit_count
+    commit_count="$(push_git rev-list --count "${local_commit}" --not "${known_remote_heads[@]}")"
+    local remote_state="new branch"
+    [[ -z ${remote_branch_commit} ]] || remote_state="at ${remote_branch_commit:0:12}"
+    # Said up front, so a rewrite never reads like an ordinary push.
+    [[ ${needs_force} == false ]] || remote_state+=", rewritten: needs a force push"
+    printf '\n  checkout  %s\n  remote    %s  %s\n  branch    %s -> %s/%s (%s)\n  pushes    %s commit(s), ending in %s\n\n' \
+        "${push_checkout_root}" "${remote_name}" "${push_url}" "${branch_name}" "${remote_name}" "${branch_name}" \
+        "${remote_state}" "${commit_count}" "${local_commit:0:12}"
+    # The newest twenty, each with its author: the box commits as whoever it
+    # likes.
+    show_new_commits --max-count 20 --format='  %h %s%n           %an <%ae>, %ar'
+    if ((commit_count > 20)); then
+        printf '  … and %d more: [s] lists them all\n' $((commit_count - 20))
+    fi
+
+    # Submodules aren't pushed from here (their config is the box's to
+    # write), so a commit that moves one needs that commit on the
+    # submodule's remote first.
+    local moved_submodules
+    moved_submodules="$(push_git log --no-color --format= --raw --no-renames -r "${local_commit}" --not "${known_remote_heads[@]}" |
+        grep '^:\(160000 [0-7]*\|[0-7]* 160000\) ' | cut --fields 2 | sort --unique | sanitize_text || true)"
+    if [[ -n ${moved_submodules} ]]; then
+        say "these commits move submodules; their commits must be on the submodules' remotes first, as devjail push doesn't push submodules:"
+        indent_lines <<<"${moved_submodules}"
+    fi
+
+    # What a force push takes off the remote's branch: its commits that ours
+    # lacks, newest twenty with their authors. After an amend or a rebase
+    # their new versions are among the commits above; [r] pairs them up.
+    if [[ ${needs_force} == true ]]; then
+        local lost_count
+        lost_count="$(push_git rev-list --count "${remote_branch_commit}" --not "${local_commit}")"
+        printf '\n  %s/%s loses %s commit(s), which %s lacks:\n\n' \
+            "${remote_name}" "${branch_name}" "${lost_count}" "${branch_name}"
+        show_lost_commits --max-count 20 --format='  %h %s%n           %an <%ae>, %ar'
+        if ((lost_count > 20)); then
+            printf '  … and %d more: [r] shows them all\n' $((lost_count - 20))
+        fi
+        # Right under the list, where it's read before the question.
+        if [[ ${rewrites_default_branch} == true ]]; then
+            printf '\n'
+            say "${branch_name} is ${remote_name}'s default branch: whoever pulled it has these commits, and their next pull won't fast-forward"
+        fi
+    fi
+
+    # p pushes what adds to the remote's branch, P also what overwrites it,
+    # so a rewrite is never pushed by the key an ordinary push takes. On a
+    # rewrite, p says so and asks again. P on a fast-forward pushes it as p
+    # would: the lease and the push are the same, nothing gets overwritten.
+    local push_question="Push ${commit_count} commit(s) to ${remote_name}/${branch_name}? [p]ush, [d]iff, [s]tat, [n]o: "
+    [[ ${needs_force} == false ]] ||
+        push_question="Force-push ${commit_count} commit(s) to ${remote_name}/${branch_name}? [P] force push, [d]iff, [s]tat, [r]ange-diff, [n]o: "
+    local answer=""
+    while true; do
+        printf '\n'
+        # Without an answer to read (no terminal, end of input), nothing is
+        # pushed. The question printed, as read -p shows its prompt only for
+        # input from a terminal.
+        printf '%s' "${push_question}"
+        read -r answer || answer=n
+        case "${answer}" in
+        p)
+            [[ ${needs_force} == true ]] || break
+            say "${remote_name}/${branch_name} has commits ${branch_name} lacks (listed above), so p doesn't push it: that needs a force push, which is P"
+            ;;
+        P) break ;;
+        d | D) show_new_commits --patch --stat --format='commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%w(0,4,4)%B' | page_text ;;
+        s | S) show_new_commits --stat --format='commit %H%nAuthor: %an <%ae>%nDate:   %ad%n%n%w(0,4,4)%B' | page_text ;;
+        # On a rewrite only: without one there's no old version to pair the
+        # commits with (a new branch has no remote commit at all).
+        r | R)
+            if [[ ${needs_force} == true ]]; then
+                show_range_diff | page_text
+            else
+                say "nothing was rewritten, so there's no range-diff: d shows the commits"
+            fi
+            ;;
+        *)
+            say "nothing pushed"
+            return 0
+            ;;
+        esac
+    done
+
+    # The commit shown, by its hash, to the branch's full name, with a lease
+    # on the remote's state shown (empty: the branch must not exist yet), so
+    # a remote that moved meanwhile refuses instead of getting something I
+    # didn't see. A lease with the expected commit lets git overwrite the
+    # branch, so a fast-forward, a new branch and a rewrite on P are the same
+    # push: which one it is was checked above.
+    push_git push --no-verify --no-recurse-submodules \
+        "--force-with-lease=${branch_ref}:${remote_branch_commit}" \
+        "${remote_name}" "${local_commit}:${branch_ref}" ||
+        die "pushing to ${remote_name} failed"
+    if [[ ${needs_force} == true ]]; then
+        say "force-pushed ${commit_count} commit(s) to ${remote_name}/${branch_name}, over ${remote_branch_commit:0:12}"
+    else
+        say "pushed ${commit_count} commit(s) to ${remote_name}/${branch_name}"
+    fi
+}
+
+# For the host's tmux binding: opens a popup running devjail push for the
+# checkout of the box in the given pane, on the given client. The pane's mark
+# comes from the launcher (mark_pane), which runs on the host; the box can't
+# reach tmux to set one.
+popup_for_pane() {
+    (($# == 2)) || die "devjail popup takes a client and a pane: devjail popup '#{client_name}' '#{pane_id}'"
+    local client_name="$1"
+    local pane_id="$2"
+    command -v tmux >/dev/null || die "tmux is missing"
+    local pane_checkout
+    pane_checkout="$(tmux show-options -p -q -v -t "${pane_id}" @devjail_checkout)" || pane_checkout=""
+    if [[ -z ${pane_checkout} ]]; then
+        tmux display-message -c "${client_name}" "devjail: no box runs in this pane"
+        return 0
+    fi
+    # -E closes it when push ends, which waits for Enter first so its last
+    # words stay readable. The title is a format: # doubled.
+    local popup_title=" devjail push: ${pane_checkout##*/} "
+    tmux display-popup -c "${client_name}" -t "${pane_id}" -E -w 90% -h 85% \
+        -T "${popup_title//#/##}" \
+        "${BASH}" "${launcher_path}" push --wait "${pane_checkout}"
+}
+
 case "${1:-}" in
 "") ;;
 --help | -h)
@@ -279,6 +707,34 @@ init)
     # podman or nix, as every new host shell runs it.
     [[ $# == 2 && $2 == bash ]] || die "devjail init takes one shell: bash"
     cat "${host_shell_file}"
+    exit
+    ;;
+push)
+    shift
+    if [[ ${1:-} == --wait ]]; then
+        # From the popup: Enter before it closes, so its last words stay
+        # readable, also after a refusal. In a subshell with errexit set
+        # again inside, as a function on the left of || would run without it.
+        shift
+        set +o errexit
+        (
+            set -o errexit
+            push_checkout "$@"
+        )
+        push_status=$?
+        set -o errexit
+        # Printed, not read -p's prompt, which bash shows only for input from
+        # a terminal.
+        printf 'Enter closes this popup ' >&2
+        read -r || true
+        exit "${push_status}"
+    fi
+    push_checkout "$@"
+    exit
+    ;;
+popup)
+    shift
+    popup_for_pane "$@"
     exit
     ;;
 *)
@@ -484,17 +940,10 @@ else
     shell_directory="${project_root}"
 fi
 
-# Opens the login shell, and when it was the last devjail shell in the box,
-# stops the box (which --rm then removes). Returns the shell's status.
-open_shell() {
-    local shell_status=0
-    podman exec \
-        --interactive \
-        --tty \
-        --workdir "${shell_directory}" \
-        --env "TERM=${TERM:-xterm-256color}" \
-        "${box_name}" \
-        bash -c 'exec -a "$1" bash --login' bash "${shell_marker}" || shell_status=$?
+# Stops the box when no devjail shell is left in it (which --rm then removes),
+# and scans the checkout once more. After each shell, and from on_exit when a
+# signal ended the launcher during one.
+stop_if_last_out() {
     local shells_left
     shells_left="$(podman top "${box_name}" args 2>/dev/null | grep --count "^${shell_marker}" || true)"
     if [[ ${shells_left} == 0 ]]; then
@@ -502,6 +951,24 @@ open_shell() {
         podman stop --time 2 "${box_name}" >/dev/null 2>&1 || true
         warn_about_checkout
     fi
+}
+
+# Opens the login shell, and when it was the last devjail shell in the box,
+# stops the box (which --rm then removes). Returns the shell's status.
+open_shell() {
+    local shell_status=0
+    mark_pane
+    shell_open=true
+    podman exec \
+        --interactive \
+        --tty \
+        --workdir "${shell_directory}" \
+        --env "TERM=${TERM:-xterm-256color}" \
+        "${box_name}" \
+        bash -c 'exec -a "$1" bash --login' bash "${shell_marker}" || shell_status=$?
+    shell_open=false
+    unmark_pane
+    stop_if_last_out
     return "${shell_status}"
 }
 
@@ -572,6 +1039,8 @@ nix_package="$(image_label devjail.nix)"
 # --- Start ----------------------------------------------------------------------
 
 say "starting ${box_name} on ${base_image}"
+# Before podman run, so a Ctrl+C during it stops what it started.
+unfinished_box="${box_name}"
 # --user with the host's uid, which keep-id alone doesn't give; USER and HOME
 # as the profile's, with the home volume there, whatever the base image calls
 # uid 1000 (docs/devjail.md, "The first Rust box"). The checkout at its host
@@ -636,14 +1105,18 @@ in_box() {
 # Its output goes to a log, shown only when it fails: Home Manager says there
 # what stood in its way.
 activate_log="$(mktemp --tmpdir devjail-activate.XXXXXX)"
+scratch_activate_log="${activate_log}"
 if ! in_box 'PATH="$1/bin:${PATH}" "$2/activate"' "${nix_package}" "${activation_package}" >"${activate_log}" 2>&1; then
     stop_box
+    # Kept for me to read.
+    scratch_activate_log=""
     say "activate failed in the box; stopped it. The end of its output:"
     tail --lines 20 "${activate_log}" | sed 's/^/  /' >&2
     say "full log: ${activate_log}"
     exit 1
 fi
 rm --force "${activate_log}"
+scratch_activate_log=""
 
 # --- Self-check -----------------------------------------------------------------
 # Inside the new box: that what the launcher set up holds.
@@ -674,4 +1147,7 @@ if in_box 'unshare --user true' >/dev/null 2>&1; then
     say "note: user namespaces work in the box (podman's seccomp profile; ours comes in step 5)"
 fi
 
+# Set up and checked: from here on the last shell out stops it, as for a
+# joined box.
+unfinished_box=""
 open_shell
