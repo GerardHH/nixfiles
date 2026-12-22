@@ -11,6 +11,7 @@ return {
         },
         opts = {
             mappings = {
+                close = "<Esc>",
                 show_help = "<F1>",
             },
             windows = {
