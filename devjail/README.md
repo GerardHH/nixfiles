@@ -653,9 +653,10 @@ mounting the file again after its own writes (covers only those).
 What that leaves, and what to do about it:
 
 - A new repository in a subfolder runs its config when I `cd` there
-  (_tested_), as a `.git` or a bare layout. `host-shell.bash`, sourced from
-  the host's `~/.bashrc` after the prompt's setup (the host module puts it in
-  `~/.local/share/devjail/`), pins `GIT_DIR` and `GIT_WORK_TREE` at each
+  (_tested_), as a `.git` or a bare layout. `host-shell.bash`, loaded by
+  `eval "$(devjail init bash)"` in the host's `~/.bashrc` after the prompt's
+  setup (2026-12-22; the host module adds that line to Home Manager's bashrc,
+  `devjail.enableBashIntegration`), pins `GIT_DIR` and `GIT_WORK_TREE` at each
   prompt to the checkout's own `.git`, so git looks for no repository there
   (_tested_ 2026-12-20). It does so in every checkout listed in
   `~/.local/state/devjail/checkouts`, which the launcher writes before a box
@@ -663,19 +664,52 @@ What that leaves, and what to do about it:
   stops. A `GIT_DIR` of my own it leaves alone; the exported
   `DEVJAIL_GIT_PIN` tells a shell started from a pinned one (the panes of a
   tmux server started there) that the pin isn't mine. The price: git there
-  sees only the checkout's own repository, in a submodule too. Not covered: a
+  sees only the checkout's own repository, from a submodule's folder too. Every
+  name the guard leaves in the shell starts with `DEVJAIL` (`__devjail` for its
+  functions). Not covered: a
   command line that enters the checkout and runs git at once, before the next
   prompt, and host programs not started from such a shell. The launcher also
   warns about planted repositories at a start, a join and the last shell's
   exit.
+- A planted submodule got past the pin (_tested_ 2026-12-22): a nested
+  repository with `core.fsmonitor` in its config and a gitlink for it in the
+  index, which the box writes when it stages, and the pinned `git status` and
+  `git diff` went into it and ran its config. No `.gitmodules` needed. A real
+  submodule is no safer: its config in `.git/modules/<name>` is the box's to
+  write. So with the pin the guard adds settings, through `GIT_CONFIG_COUNT`
+  after any entries of my own and taken off again outside the checkout
+  (2026-12-22): `diff.ignoreSubmodules=dirty`, under which status and diff
+  compare a submodule's commit with its gitlink from its refs and never run
+  git in its work tree (`untracked` and `none` do, _tested_), so a moved
+  submodule still shows; `status.submoduleSummary=false`;
+  `submodule.recurse=false`, `fetch.recurseSubmodules=false` and
+  `push.recurseSubmodules=no`; and `core.hooksPath=/dev/null` (see the hooks
+  below). In `tests/host-shell-test.sh`. The launcher's scan finds a nested
+  `.git`, but only at a start, a join and the last shell's exit, and a real
+  submodule's `.git` file would make it warn at every start.
+  - Proposed (2026-12-22), for real submodules: an inventory of the
+    repositories in the checkout besides its own (those in `.git/modules`, a
+    nested `.git` or bare layout), with a hash of each one's config and hooks,
+    kept in devjail's state on the host. The scan then warns only about what
+    differs from it: a repository that's new, gone, or has another config or
+    hooks. Taken at `devjail lock`, as adding or initialising a submodule
+    writes `.git/config` and so happens on the host while unlocked anyway;
+    for a checkout locked before, at its first start. Compared at each start,
+    join and last exit, and by the popup before it runs git. Open: whether a
+    difference at a start refuses the box until I've looked (and accept it
+    with a new inventory), or only warns, as at a join. Later, so the host can
+    fetch and push a submodule itself: `devjail lock` makes each one's config
+    immutable too, and the launcher mounts its `hooks` and `info` read-only,
+    as for the checkout's own.
 - `git rebase --continue` on the host runs commands from a todo list in `.git`:
   finish in the box what was started there.
 - A `core.hooksPath` inside the project: the launcher refuses it.
 - A read-only hook that runs a file from the project (as those of pre-commit and
   husky do): `git push` on the host then runs what the agent wrote (_tested_
   with `pre-push`). So git on the host runs with `core.hooksPath=/dev/null` in
-  these projects: the popup passes it, in a host shell it needs a setting of its
-  own. Git LFS pushes through that hook, so there `git lfs push` goes first.
+  these projects: the popup passes it, in a host shell the guard sets it
+  (2026-12-22). Git LFS pushes through that hook, so there `git lfs push` goes
+  first.
 - pre-commit runs in the box, at a commit there (decided 2026-12-12). Its hooks
   run what `.pre-commit-config.yaml` names, a file the agent can write, so on
   the host they would run the agent's code; in the box they also find the
@@ -720,6 +754,21 @@ The popup: the box runs in a pane of the host's tmux. A binding there opens
 `tmux display-popup` in the project's directory, on the host, running `git push`
 or lazygit with the host's keys. It closes when done. The agent can't press it,
 as it has no access to the host's tmux.
+
+- lazygit later, a script of our own first (2026-12-22): lazygit reads
+  `<git dir>/lazygit.yml`, which the box can write, and `.lazygit.yml` in
+  every folder above the repository up to `/`, skipping those tracked by an
+  enclosing repository (its source, `getPerRepoConfigFiles` in
+  `pkg/gui/gui.go`, 2026-12-22). No flag or variable turns that off:
+  `LG_CONFIG_FILE` replaces the global file only, `LG_OVERRIDE_CONFIG_FILE`
+  overrides keys but can't remove what the box adds. Many keys run commands
+  (`git.diffRenderers`, `customCommands`, `os.edit`, `os.open`,
+  `os.shellFunctionsFile`, the clipboard commands). So it waits for an empty
+  read-only file the launcher mounts at `.git/lazygit.yml`, as for
+  `commondir`; above the checkout no box writes. Its submodule view opens a
+  submodule as a repository, with that submodule's own `lazygit.yml` and
+  config, so not before the submodules' configs are locked too (above). It
+  runs git with the popup's environment, the guard's settings included.
 
 ```mermaid
 sequenceDiagram
@@ -878,6 +927,16 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     flake installable of the boxes' `/nix` image, evaluated at each start),
     `devjail.defaultImage` and `devjail.refusePaths` go into
     `~/.config/devjail/settings.json`, written by a switch only.
+    `devjail.enableBashIntegration` (on by default, 2026-12-22) adds
+    `eval "$(devjail init bash)"` at the end of Home Manager's bashrc; without
+    `programs.bash`, that line goes in one's own `~/.bashrc`. The guard comes
+    with the launcher's package, which prints it from the store, so there's
+    no file to install.
+  - The host's tmux is the user's own, no snippet of ours (2026-12-22): its
+    order and keys are personal, and tmux has no `eval`. What it needs:
+    `set -s get-clipboard off` (see [Starting a box](#starting-a-box)), and
+    later the popup's binding. A `devjail check` could later report a missing
+    one.
 - **nixfiles' outputs** use those, without passing them on:
   `packages.x86_64-linux.nix-image-<profile>` for each profile a box runs:
   `nix-image-devjail-rust` in 4.3. `nix-image-container` is the container
@@ -907,10 +966,16 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     them, also in a real interactive bash; the pin clears outside the
     checkout, keeps a `GIT_DIR` of my own, clears an inherited one, keeps the
     exit status, takes the innermost listed checkout and goes by the real
-    path; the launcher's `warn_about_checkout` (taken from `launcher.sh` as
-    it is) finds both layouts and a `.git` file, not a lone `HEAD`, reports
-    index marks, and stays quiet on a clean checkout. 32 checks, all passed
-    outside nix's sandbox (2026-12-20); run by hand with
+    path; a planted submodule fires through `status` and `diff` without the
+    guard and with the pin alone, and stays quiet with the guard, while a
+    moved submodule commit still shows; the settings go after entries of my
+    own, are taken off outside the checkout (also in a shell that inherited
+    them), and the guard adds itself once; `launcher.sh init bash` prints the
+    guard, and an interactive bash loading it that way pins too; the
+    launcher's `warn_about_checkout` (taken from `launcher.sh` as it is)
+    finds both layouts and a `.git` file, not a lone `HEAD`, reports index
+    marks, and stays quiet on a clean checkout. 52 checks, all passed outside
+    nix's sandbox (2026-12-22); run by hand with
     `devjail/tests/host-shell-test.sh`.
   - `devjail/tests/image-test.sh <image installable> [command line…]` on the
     host does with an image what the launcher will: evaluates its tag without

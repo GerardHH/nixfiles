@@ -1,6 +1,6 @@
 # The host's side of devjail as a Home Manager module: the launcher on PATH,
 # its settings in ~/.config/devjail/settings.json, and the guard for git in
-# host shells in ~/.local/share/devjail/host-shell.bash. Separate from
+# host shells (`devjail init bash`) in Home Manager's bashrc. Separate from
 # home-module.nix, which goes into a box's profile.
 {
     config,
@@ -10,10 +10,24 @@
 }:
 let
     cfg = config.devjail;
+    # One package for PATH and the bashrc line, so both run the same launcher.
+    launcher = pkgs.callPackage ./launcher.nix { };
 in
 {
     options.devjail = {
         enable = lib.mkEnableOption "the devjail launcher on the host";
+        enableBashIntegration = lib.mkOption {
+            type = lib.types.bool;
+            default = true;
+            description = ''
+                Loads devjail's guard for git into the bashrc Home Manager
+                writes (programs.bash), after the prompt's own setup. It keeps
+                the host's git in a checkout that has had a box from running
+                what the box planted there. Without programs.bash, put
+                `eval "$(devjail init bash)"` in your own ~/.bashrc instead,
+                after anything that sets PROMPT_COMMAND.
+            '';
+        };
         nixImage = lib.mkOption {
             type = lib.types.str;
             example = "/home/me/dotfiles#nix-image-rust";
@@ -62,7 +76,7 @@ in
     };
 
     config = lib.mkIf cfg.enable {
-        home.packages = [ (pkgs.callPackage ./launcher.nix { }) ];
+        home.packages = [ launcher ];
         # Written by a switch only, never mounted into a box, so an agent in
         # one can't widen what it may reach ("Project settings" in README.md).
         xdg.configFile."devjail/settings.json".text = builtins.toJSON {
@@ -74,11 +88,11 @@ in
                 hostMemoryReserveGiB
                 ;
         };
-        # For the host's ~/.bashrc to source, after the prompt's own setup:
-        # it keeps git in a host shell from finding a repository a box
-        # planted in its checkout (host-shell.bash says how). Sourced by the
-        # user, as Home Manager's programs.bash may not be what writes the
-        # bashrc.
-        xdg.dataFile."devjail/host-shell.bash".source = ./host-shell.bash;
+        # mkAfter: after the prompt themes' own lines (oh-my-posh, starship),
+        # as the guard must be the last entry of PROMPT_COMMAND. Harmless
+        # where programs.bash is off, as nothing reads it then.
+        programs.bash.initExtra = lib.mkIf cfg.enableBashIntegration (
+            lib.mkAfter ''eval "$(${lib.getExe launcher} init bash)"''
+        );
     };
 }

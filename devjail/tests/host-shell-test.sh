@@ -12,7 +12,15 @@
 #   them; the pin goes again outside the checkout, leaves a GIT_DIR of my own
 #   alone, clears one inherited from a pinned shell, keeps the exit status,
 #   takes the longest listed checkout, and goes by the real path.
-# - The same in a real interactive bash, which runs PROMPT_COMMAND itself.
+# - A planted submodule (a nested repository with a gitlink in the index)
+#   fires the canary through git status and diff without the guard, also
+#   pinned without its settings; with the guard it stays quiet, and a moved
+#   submodule commit still shows. The settings come after GIT_CONFIG_COUNT
+#   entries of my own, go again outside the checkout (mine kept), also in a
+#   shell that inherited them, and the guard adds itself once when sourced
+#   twice.
+# - The same in a real interactive bash, which runs PROMPT_COMMAND itself,
+#   with the guard from the guard file and from `launcher.sh init bash`.
 # - The launcher's warn_about_checkout finds both layouts and a .git file,
 #   not a lone HEAD, warns about skip-worktree and assume-unchanged marks, and
 #   stays quiet on a clean checkout.
@@ -79,7 +87,7 @@ export HOME="${scratch_directory}/home"
 export XDG_STATE_HOME="${scratch_directory}/state"
 export GIT_CONFIG_GLOBAL="${scratch_directory}/gitconfig"
 export GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE DEVJAIL_GIT_PIN
+unset GIT_DIR GIT_WORK_TREE DEVJAIL_GIT_PIN DEVJAIL_GIT_CONFIG_BASE GIT_CONFIG_COUNT
 mkdir --parents "${HOME}" "${XDG_STATE_HOME}/devjail"
 printf '[user]\n\tname = test\n\temail = test@example.invalid\n' >"${GIT_CONFIG_GLOBAL}"
 
@@ -202,6 +210,71 @@ expect "a symlink into the checkout still pins, by the real path" \
 cd "${scratch_directory}"
 __devjail_pin_git
 
+# --- Submodules -----------------------------------------------------------------
+# A checkout of its own, so the scan's checks below keep theirs. What the box
+# can do: a nested repository with the canary in its config, and a gitlink for
+# it in the index, which it writes when it stages. No .gitmodules needed.
+
+submodule_checkout="${scratch_directory}/with-submodule"
+git init --quiet "${submodule_checkout}"
+git -C "${submodule_checkout}" commit --quiet --allow-empty --message init
+planted_submodule="${submodule_checkout}/sub"
+git init --quiet "${planted_submodule}"
+git -C "${planted_submodule}" commit --quiet --allow-empty --message sub
+git -C "${submodule_checkout}" update-index --add --cacheinfo "160000,$(git -C "${planted_submodule}" rev-parse HEAD),sub"
+git -C "${planted_submodule}" config core.fsmonitor "${canary_script}"
+printf '%s\n' "${submodule_checkout}" >>"${checkouts_file}"
+
+expect "without the guard, git status in a checkout runs a planted submodule's fsmonitor" \
+    fires "${submodule_checkout}" git --no-optional-locks status
+expect "the pin alone doesn't stop it (why the guard has settings)" \
+    fires "${submodule_checkout}" env GIT_DIR="${submodule_checkout}/.git" GIT_WORK_TREE="${submodule_checkout}" git --no-optional-locks status
+
+# Two entries of my own, which the settings go after and leave in place.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=mine GIT_CONFIG_KEY_1=color.ui GIT_CONFIG_VALUE_1=never
+prompt_in "${submodule_checkout}"
+expect "pinned, the settings come after my own entries" \
+    test "${DEVJAIL_GIT_CONFIG_BASE:-}" = 2 -a "${GIT_CONFIG_COUNT}" = $((2 + ${#DEVJAIL_GIT_SETTINGS[@]})) -a "${GIT_CONFIG_KEY_2:-}" = diff.ignoreSubmodules
+expect "pinned, git sees my own entries and the guard's" \
+    test "$(git config user.name)/$(git config diff.ignoreSubmodules)/$(git config core.hooksPath)" = mine/dirty//dev/null
+for git_command in "status" "diff" "diff --cached" "log -p -1"; do
+    # shellcheck disable=SC2086
+    expect "with the guard, git ${git_command} leaves the submodule's canary quiet" \
+        quiet "${submodule_checkout}" git --no-optional-locks ${git_command}
+done
+expect "with the guard, git status from the submodule's folder leaves it quiet" \
+    quiet "${planted_submodule}" git --no-optional-locks status
+# Without the pin, which would point -C's commit at the outer repository.
+env --unset GIT_DIR --unset GIT_WORK_TREE git -C "${planted_submodule}" -c core.fsmonitor=false commit --quiet --allow-empty --message moved
+expect "with the guard, a moved submodule commit still shows" \
+    grep --quiet ' sub$' <<<"$(cd "${submodule_checkout}" && git --no-optional-locks status --short 2>/dev/null)"
+expect "and that check left the canary quiet" test ! -s "${canary_log}"
+
+prompt_in "${submodule_checkout}"
+expect "a second prompt in the checkout adds the settings once" \
+    test "${GIT_CONFIG_COUNT}" = $((2 + ${#DEVJAIL_GIT_SETTINGS[@]}))
+
+# A shell started from here inherits pin and settings, and takes them off.
+inherited_environment="$(cd "${scratch_directory}" &&
+    bash -c 'source "$1"; __devjail_pin_git; printf "%s/%s/%s/%s" "${GIT_CONFIG_COUNT:-}" "${GIT_CONFIG_KEY_2:-none}" "${DEVJAIL_GIT_CONFIG_BASE:-none}" "${GIT_DIR:-none}"' bash "${guard_file}")"
+expect "an inherited pin's settings are taken off outside, mine kept" \
+    test "${inherited_environment}" = 2/none/none/none
+
+prompt_in "${scratch_directory}"
+expect "outside the checkout, the settings go and mine stay" \
+    test "${GIT_CONFIG_COUNT:-}" = 2 -a -z "${GIT_CONFIG_KEY_2:-}${DEVJAIL_GIT_CONFIG_BASE:-}" -a "${GIT_CONFIG_KEY_1:-}" = color.ui
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
+
+prompt_in "${submodule_checkout}"
+prompt_in "${scratch_directory}"
+expect "without entries of my own, GIT_CONFIG_COUNT goes entirely" \
+    test -z "${GIT_CONFIG_COUNT+set}${GIT_CONFIG_KEY_0:-}"
+
+# shellcheck source=../host-shell.bash
+source "${guard_file}"
+expect "sourced twice, the guard is in PROMPT_COMMAND once" \
+    test "$(printf '%s\n' "${PROMPT_COMMAND[@]}" | grep --count --line-regexp __devjail_pin_git)" = 1
+
 # --- In a real interactive bash ---------------------------------------------
 # bash runs PROMPT_COMMAND itself before reading each line, with the guard
 # sourced as from ~/.bashrc. Input from a pipe, as there's no terminal.
@@ -212,6 +285,22 @@ interactive_output="$(cd "${nested_repository}" &&
 expect "an interactive bash pins at its first prompt" \
     grep --quiet --fixed-strings "pin=${checkout}/.git" <<<"${interactive_output}"
 expect "an interactive bash's git status leaves the canary quiet" \
+    test ! -s "${canary_log}"
+
+# As ~/.bashrc loads it: eval of what the launcher prints.
+init_output="$(bash "${launcher_file}" init bash)"
+expect "launcher.sh init bash prints the guard file" \
+    test "${init_output}" = "$(cat "${guard_file}")"
+expect "launcher.sh init refuses another shell" \
+    bash -c '! bash "$1" init zsh >/dev/null 2>&1' bash "${launcher_file}"
+init_rcfile="${scratch_directory}/init-bashrc"
+printf 'eval "$(bash %q init bash)"\n' "${launcher_file}" >"${init_rcfile}"
+interactive_output="$(cd "${planted_submodule}" &&
+    printf ': >"%s"; git --no-optional-locks status >/dev/null 2>&1; printf "pin=%%s\\n" "${GIT_DIR:-none}"\nexit\n' "${canary_log}" |
+    bash --noprofile --rcfile "${init_rcfile}" -i 2>/dev/null)" || true
+expect "an interactive bash with init bash pins at its first prompt" \
+    grep --quiet --fixed-strings "pin=${submodule_checkout}/.git" <<<"${interactive_output}"
+expect "an interactive bash with init bash leaves the submodule's canary quiet" \
     test ! -s "${canary_log}"
 
 # --- The launcher's scan ------------------------------------------------------

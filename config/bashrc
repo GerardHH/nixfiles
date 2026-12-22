@@ -117,11 +117,7 @@ eval "$(navi widget bash)"
 eval "$(zoxide init --cmd cd bash)"
 eval "$(oh-my-posh init bash --config ~/.config/oh-my-posh/theme.toml)"
 # After the prompt's hook: in a checkout that has had a devjail box, git finds
-# only the checkout's own repository, not one the box planted further down.
-# Where the profile has no devjail, the file isn't there.
-_devjail_host_shell="${XDG_DATA_HOME:-$HOME/.local/share}/devjail/host-shell.bash"
-if [ -r "$_devjail_host_shell" ]; then
-    source "$_devjail_host_shell"
+if command -v devjail >/dev/null; then
+    eval "$(devjail init bash)"
 fi
-unset _devjail_host_shell
 source <(carapace _carapace bash)

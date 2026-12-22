@@ -28,5 +28,10 @@ writeShellApplication {
     # they expand in the box. Its own file-wide directive doesn't reach here,
     # as writeShellApplication puts its `set` line before the script.
     excludeShellChecks = [ "SC2016" ];
-    text = builtins.readFile ./launcher.sh;
+    # `devjail init bash` prints host-shell.bash from the store: its path in
+    # place of the placeholder, so the package carries the guard and no
+    # module has to install it.
+    text = builtins.replaceStrings [ "@hostShellFile@" ] [ "${./host-shell.bash}" ] (
+        builtins.readFile ./launcher.sh
+    );
 }

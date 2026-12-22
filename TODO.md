@@ -72,7 +72,7 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-21 · devjail
+### 2026-12-22 · devjail
 
 Was "the devbox" until 2026-12-19. A container per project for the agent and me:
 goals, decisions, open questions, experiments and how it works in
@@ -106,7 +106,13 @@ off (`docs/devjail.md`, step 4.5). 4.6, the Rust project (`tsk`), is built and
 tried (2026-12-21): the toolchain lands in the home volume once, rust-analyzer
 starts; left: a `Cargo.toml` (`cargo init`), then rust-analyzer without errors,
 and the toolchain after a restart (`docs/devjail.md`, step 4.6). A second shell
-keeps it since the `bashrc.d` fix (tested 2026-12-21).
+keeps it since the `bashrc.d` fix (tested 2026-12-21). Built (2026-12-22): the
+host guard loads with `eval "$(devjail init bash)"` and keeps the host's git out
+of submodules and hooks, as a planted submodule got past the pin. Next, both
+proposed in `devjail/README.md`: an inventory of the checkout's other
+repositories, for real submodules ("git in a shared checkout"; open: refuse or
+warn at a start), and the push popup as `devjail push` with the pane marked by
+the launcher (lazygit in it later, "Credentials").
 
 Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
 write (step 6).

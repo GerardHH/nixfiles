@@ -11,6 +11,7 @@
 #   devjail lock [checkout]
 #   devjail unlock [checkout]
 #   devjail remove <checkout>
+#   devjail init bash
 #
 #   Run it on the host, in a git checkout. The checkout is mounted at the same
 #   path in the box, and the shell starts in the current directory. A second
@@ -33,6 +34,12 @@
 #   folder is always named, never taken from the current directory; one that
 #   is half removed already (only its immutable .git/config left) works too.
 #   Refused while the checkout's box runs.
+#
+#   init bash: prints the guard for the host's bash, for ~/.bashrc to run
+#   with `eval "$(devjail init bash)"` after the prompt's own setup. In a
+#   checkout that has had a box, it keeps git from finding a repository the
+#   box planted there, from going into submodules and from running hooks
+#   (host-shell.bash says how).
 #
 # Settings:
 #   ~/.config/devjail/settings.json (or under $XDG_CONFIG_HOME), as the host's
@@ -85,6 +92,14 @@ die() {
 # --- Shared by the start and the subcommands --------------------------------
 
 checkouts_file="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/checkouts"
+
+# The guard init prints. launcher.nix puts its store path in place of the
+# placeholder; run from the devjail folder itself (tests, trying a change),
+# it's the file beside this script.
+host_shell_file="@hostShellFile@"
+if [[ ${host_shell_file} == "@"*"@" ]]; then
+    host_shell_file="$(dirname "${BASH_SOURCE[0]}")/host-shell.bash"
+fi
 
 # Sets box_name and home_volume for a checkout's real path: fixed by the
 # path, so a second pane finds the same box, and remove the same volume. The
@@ -257,6 +272,13 @@ lock | unlock | remove)
         exit 2
     }
     "${1}_checkout" "${2:-}"
+    exit
+    ;;
+init)
+    # bash only: the guard hooks PROMPT_COMMAND. Before anything that needs
+    # podman or nix, as every new host shell runs it.
+    [[ $# == 2 && $2 == bash ]] || die "devjail init takes one shell: bash"
+    cat "${host_shell_file}"
     exit
     ;;
 *)

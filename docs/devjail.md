@@ -111,8 +111,9 @@ already.
       2026-12-20). Done when the canary no longer fires on the host, with a
       nested repository and with a bare one. Built (2026-12-20), what each
       finding got in the README: the host shell's guard
-      (`devjail/host-shell.bash`, sourced from `config/bashrc`) for the window
-      while the box runs, `safe.bareRepository = explicit` in
+      (`devjail/host-shell.bash`, loaded by `devjail init bash` from
+      `config/bashrc` since 2026-12-22, which also keeps git out of submodules)
+      for the window while the box runs, `safe.bareRepository = explicit` in
       `config/git/gitconfig`, the launcher's scan for both layouts and for index
       marks at a start, a join and the last shell's exit, `.git/info` read-only,
       the memory and pids limits, `--no-hosts`. The canary is _tested_ against
