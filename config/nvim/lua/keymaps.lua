@@ -78,11 +78,17 @@ keymap("n", "<leader>Th", "<CMD>-tabmove<CR>", { desc = "Tab move left" })
 keymap("n", "<leader>Tl", "<CMD>+tabmove<CR>", { desc = "Tab move right" })
 
 -- Terminal
-local filetypes_keeping_escape = { fzf = true, lazygit = true }
+local filetypes_keeping_keys = { fzf = true, lazygit = true }
 keymap("t", "<Esc>", function()
-    if filetypes_keeping_escape[vim.bo.filetype] then return "<Esc>" end
+    if filetypes_keeping_keys[vim.bo.filetype] then return "<Esc>" end
     return "<C-\\><C-n>"
 end, { expr = true, desc = "Terminal leave terminal mode" })
+vim.api.nvim_create_autocmd("TermOpen", {
+    group = vim.api.nvim_create_augroup("terminal_enter_resumes", {}),
+    callback = function(event)
+        keymap("n", "<CR>", "<CMD>startinsert<CR>", { buffer = event.buf, desc = "Terminal back to terminal mode" })
+    end,
+})
 
 -- View
 keymap("n", "<leader>vh", "<CMD>checkhealth<CR>", { desc = "View health" })
