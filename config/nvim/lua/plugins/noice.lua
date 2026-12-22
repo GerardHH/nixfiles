@@ -21,5 +21,12 @@ return {
             inc_rename = true,
             lsp_doc_border = true, -- add a border to hover docs and signature help
         },
+        views = {
+            hover = {
+                close = {
+                    keys = { "q", "<Esc>" },
+                },
+            },
+        },
     },
 }
