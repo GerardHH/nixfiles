@@ -83,6 +83,13 @@ keymap("t", "<Esc>", function()
     if filetypes_keeping_keys[vim.bo.filetype] then return "<Esc>" end
     return "<C-\\><C-n>"
 end, { expr = true, desc = "Terminal leave terminal mode" })
+for _, direction in ipairs({ "h", "j", "k", "l" }) do
+    local ctrl_key = "<C-" .. direction .. ">"
+    keymap("t", ctrl_key, function()
+        if filetypes_keeping_keys[vim.bo.filetype] then return ctrl_key end
+        return "<C-\\><C-n><C-w>" .. direction
+    end, { expr = true, desc = "Terminal leave and navigate to window " .. direction })
+end
 vim.api.nvim_create_autocmd("TermOpen", {
     group = vim.api.nvim_create_augroup("terminal_enter_resumes", {}),
     callback = function(event)
