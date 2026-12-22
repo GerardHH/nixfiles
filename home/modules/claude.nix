@@ -22,7 +22,26 @@
     config = {
         home.packages = with pkgs; [
             claude-code
-            claude-agent-acp
+            # The adapter fences a command's output (and every error) in a plain
+            # ``` block, so output that has a ``` line of its own (a Markdown file
+            # read with cat or sed, a git diff of one) closes the fence early, and
+            # the fence's own closing ``` then opens a block that never ends: the
+            # rest of agentic's chat renders as code (green). Its `markdownEscape`
+            # already sizes the fence for Read's output; use it for these too, and
+            # let it also count fences indented by up to three spaces, which
+            # Markdown accepts as closing ones (a git diff's context lines).
+            # Check after an update whether upstream did this; drop it then.
+            (claude-agent-acp.overrideAttrs (previous_attributes: {
+                postPatch = (previous_attributes.postPatch or "") + ''
+                    substituteInPlace src/tools.ts \
+                        --replace-fail '/^```+/gm' '/(?<=^ {0,3})```+/gm' \
+                        --replace-fail '`\`\`\`console\n''${output.trimEnd()}\n\`\`\``' \
+                            'markdownEscape(output.trimEnd()).replace(/^`+/, "$&console")' \
+                        --replace-fail '`\`\`\`\n''${content}\n\`\`\``' 'markdownEscape(content)' \
+                        --replace-fail '`\`\`\`\n''${text}\n\`\`\``' 'markdownEscape(text)' \
+                        --replace-fail '`\`\`\`\n''${content.text}\n\`\`\``' 'markdownEscape(content.text)'
+                '';
+            }))
             jq
         ];
 
