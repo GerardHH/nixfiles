@@ -72,7 +72,7 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-22 · devjail
+### 2026-12-23 · devjail
 
 Was "the devbox" until 2026-12-19. A container per project for the agent and me:
 goals, decisions, open questions, experiments and how it works in
@@ -97,32 +97,36 @@ each; start a session at the first one not done. 4.1, the name, is done:
 `devjail` (decided 2026-12-19). 4.2, the module's skeleton and the `/nix` image
 as a flake output, is done (2026-12-19; its test:
 `devjail/tests/image-test.sh`). 4.3, the `devjail-rust` profile, is done
-(2026-12-20). 4.4, the launcher: a first, simple `devjail` is built and tried
-(2026-12-20); its leftovers are in `docs/devjail.md`, step 4.4. 4.5, the fixes
-from the agent's review inside the box (its findings in the README's "To try"
-9), is built (2026-12-20), and the canary through a box and the limits passed
-(2026-12-21); left: decisions on the tripwire and the findings proposed as put
-off (`docs/devjail.md`, step 4.5). 4.6, the Rust project (`tsk`), is built and
-tried (2026-12-21): the toolchain lands in the home volume once, rust-analyzer
-starts; left: a `Cargo.toml` (`cargo init`), then rust-analyzer without errors,
-and the toolchain after a restart (`docs/devjail.md`, step 4.6). A second shell
-keeps it since the `bashrc.d` fix (tested 2026-12-21). Built (2026-12-22): the
-host guard loads with `eval "$(devjail init bash)"` and keeps the host's git out
-of submodules and hooks, as a planted submodule got past the pin. Built
-(2026-12-22): the push popup, `M-g` in a box's tmux pane running `devjail push`
-on the host ("Credentials" in `devjail/README.md`); its test passes without
-tmux. Tried on the host (2026-12-22): the popup opens; push stopped at an empty
+(2026-12-20). 4.4, the launcher, is built and in daily use on tsk (2026-12-23);
+left, a session each and in this order (decided 2026-12-23):
+`devjail -- <command>`; the box staying up after its last pane is closed with
+`tmux kill-pane` (tried 2026-12-23; three possible causes and a first look to
+tell them apart are in the plan); and `image-test.sh` through the launcher,
+which needs the first (`docs/devjail.md`, step 4.4, with what each needs). 4.5,
+the fixes from the agent's review inside the box, is done with its decisions
+(2026-12-23): no tripwire, the rest accepted or put off to the proxy and
+seccomp. 4.6, the Rust project (`tsk`), and 4.7, a first real session, are done
+(2026-12-23): days of work in the box. Built (2026-12-22): the host guard loads
+with `eval "$(devjail init bash)"` and keeps the host's git out of submodules
+and hooks, as a planted submodule got past the pin. Built (2026-12-22): the push
+popup, `M-g` in a box's tmux pane running `devjail push` on the host
+("Credentials" in `devjail/README.md`); its test passes without tmux. Tried on
+the host (2026-12-22): the popup opens; push stopped at an empty
 `objects/info/alternates` Claude Code's sandbox left in tsk's `.git`, which now
 passes (with entries it's shown and refused). Built (2026-12-22): `p` pushes,
 `P` force-pushes a branch an amend or a rebase rewrote (the default branch with
-a warning, as refusing it blocked amending on tsk's `main`); its test passes.
-Left: a push and a force push from the popup. Next, proposed in
-`devjail/README.md`: an inventory of the checkout's other repositories, for real
-submodules ("git in a shared checkout"; open: refuse or warn at a start);
-lazygit in the popup later.
+a warning, as refusing it blocked amending on tsk's `main`); its test passes,
+and all its keys work from the popup (2026-12-23). Wished (2026-12-23): lazygit
+in the popup, for more involved work and its colours; a proposal in
+`devjail/README.md`, "Credentials", with `e` opening the file in the box's nvim
+and `o` off. Proposed there too: an inventory of the checkout's other
+repositories, for real submodules ("git in a shared checkout"; open: refuse or
+warn at a start).
 
-Seccomp (step 5) after the core, time allowing; the proxy is Squid, not one we
-write (step 6).
+Next the proxy (step 6; Squid, not one we write), then seccomp (step 5), then
+the nixfiles box (step 7), in that order (decided 2026-12-23). One machine, on
+the `lely` profile, whose switch is impure, so the nixfiles box waits for the
+proxy; what it needs is listed under step 7 in `docs/devjail.md`.
 
 ## Next
 

@@ -94,9 +94,10 @@ on the host. Each can change the design.
    sockets). The mark took the place of `pane_current_path`, which would give
    the launcher's directory, not the box shell's. First try (2026-12-22): `M-g`
    opened the popup, and push stopped at the empty alternates file Claude
-   Code's sandbox left (see "Credentials"), which passes now; left, a push from
-   it. Later, whether signing works in it, with whatever the key asks for
-   (passphrase, touch).
+   Code's sandbox left (see "Credentials"), which passes now. Done
+   (2026-12-23): all its keys work from the popup, a push and a force push
+   included. Later, whether signing works in it, with whatever the key asks
+   for (passphrase, touch).
 6. `get-clipboard off` in the host's tmux (set 2026-12-12; copying still
    works, _tested_): that a clipboard read from a pane gets no answer.
 7. Done (2026-12-19): filling a box's `/nix` volume from the host, with
@@ -210,8 +211,9 @@ on the host. Each can change the design.
      isn't kept free: what the host takes beyond it while the box is at its
      limit goes to swap (16 GiB here). The box gets no swap (proposed): a
      build that swaps on a laptop crawls, and failing tells me sooner. No CPU
-     limit (proposed): a build that takes every core costs the host time
-     only.
+     limit (decided 2026-12-23): a build that takes every core costs the
+     host time only; a setting that leaves the host a few cores could come
+     later.
    - **The default image** (`ubuntu:24.04`) lacks git, curl, python and CA
      certificates (`/etc/ssl/certs`), so nix in the box can't fetch from the
      cache. Claude's login worked. For Rust it has no toolchain, C compiler,
@@ -632,8 +634,8 @@ git status, commits and staging a hunk as gitsigns does all work:
     volume), asks, then takes the flag off and removes the box's home volume,
     the folder, and its line in the checkouts list. It takes a half-removed
     checkout as well, and never the current folder by default. Tried with
-    stand-ins for `sudo`, `chattr`, `lsattr` and `podman`; _to try_ for
-    real.
+    stand-ins for `sudo`, `chattr`, `lsattr` and `podman`, and for real
+    (2026-12-23).
 - **No upstreams** (to see how it feels), as they're the config writes of daily
   work: the first push of a new branch, a branch checked out from the remote.
   `devjail push` pushes the commit to `refs/heads/<branch>` by name, which
@@ -832,6 +834,44 @@ What `devjail push` does, taking nothing the box can fake:
   submodule as a repository, with that submodule's own `lazygit.yml` and
   config, so not before the submodules' configs are locked too (above). It
   runs git with the popup's environment, the guard's settings included.
+  Wished (2026-12-23), for more involved work than a push and for its
+  colours; the proposal for a checkout without submodules, as tsk is:
+  - The launcher writes an empty `.git/lazygit.yml` and mounts it read-only,
+    as for `commondir`.
+  - The popup offers lazygit on a key, with the guard's environment and
+    lazygit's settings from a file of the popup's (`LG_CONFIG_FILE`), not
+    `config/lazygit/config.yml` alone.
+  - That file turns off what opens a host program on the checkout
+    (2026-12-23):
+    - `e` (`os.edit`) would start the host's nvim on files the box wrote.
+      With our config, nvim starts language servers that run the project's
+      code: rust-analyzer runs `build.rs` and proc macros, and lua_ls runs
+      the plugin a `.luarc.json` names. It runs as me, outside any box. Our
+      config has no `exrc` or direnv (checked 2026-12-23), but every plugin
+      that reacts to a file is more of the same.
+    - A bare nvim (`nvim --clean`, modelines off) closes most of that: no
+      config, plugins or language servers. What's left: nvim's own parsers
+      on files the box wrote, and `:w` writing through a link the box put in
+      place of a file, to wherever it points on the host. And it's an nvim
+      without my config.
+    - Proposed instead: `e` opens the file in the box, where running the
+      project's code is fine. The popup runs `podman exec --tty` of the
+      box's nvim on that path, which is the same in the box. Better still,
+      if the box's nvim listens on a socket at a fixed path in the box, it
+      sends the file to the nvim already open in the box's pane
+      (`nvim --server … --remote`), as `nvim-remote` does for lazygit in
+      nvim ("nvim wishes" in `TODO.md`).
+    - `o` (`os.open`) hands the file to whatever program the desktop picks
+      for its type, outside any box: a browser, a PDF or image viewer
+      parsing a file the box made, an office suite with macros. No safe
+      version, so it stays off.
+  - A checkout with submodules gets no lazygit until their configs are
+    locked.
+  - _To check_: how much of lazygit's own pushing and fetching keeps to
+    `devjail push`'s rules (the remote from `.git/config` only, the lease,
+    no `refs/remotes` trusted); else lazygit for the log, branches and
+    diffs, and `p` and `P` stay `devjail push`'s. Commits stay in the box,
+    where pre-commit runs (see the end of this section).
 
 ```mermaid
 sequenceDiagram
@@ -1181,12 +1221,15 @@ yet is marked _not yet_ below.
    code after the signal never runs (_tested_). It unmarks the pane; stops a
    box it started that has had no shell yet, as one left half set up by a
    Ctrl+C during `activate` or the self-check would be joined by the next
-   `devjail`, which runs neither; stops the box when the last shell leaves,
-   also when a closed pane ended it; and removes `activate`'s log unless it's
-   kept for a failure. While a shell runs, Ctrl+C reaches the box's shell, not
-   the launcher (`podman exec --tty` passes it on as a key). _To try_ on the
-   host: whether the box's shell ends when its pane closes, which the last
-   shell's stop counts on.
+   `devjail`, which runs neither; stops the box when the last shell leaves;
+   and removes `activate`'s log unless it's kept for a failure. While a shell
+   runs, Ctrl+C reaches the box's shell, not the launcher
+   (`podman exec --tty` passes it on as a key). Not yet: the stop when a
+   closed pane ended the last shell. After `tmux kill-pane` the box stayed up
+   (_tested_ 2026-12-23); the test, the possible causes and the fixes are in
+   step 4.4 of [`docs/devjail.md`](../docs/devjail.md#plan). Closing a
+   terminal window closes no pane, as each window is a tmux session in a
+   group that keeps the panes, so the box rightly runs on then.
 
 ## What we learned
 

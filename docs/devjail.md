@@ -5,13 +5,13 @@ boxes nixfiles runs, and what the host needed first. What devjail is and how it
 works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
-Status (2026-12-21): designed; steps 1 to 3 of the [plan](#plan) done, so far as
-the Rust box needs them, and 4.1 to 4.3 of the first Rust box. 4.4, the
-launcher, has a first, simple version, tried on the host; 4.5, the fixes from
-the review inside the box, is built; 4.6, the Rust project, is built and
-untried. "Planned" below means just that. As parts get built, their section
-turns into how it works. Every claim marked _tested_ was tried, the rest comes
-from documentation or source code, and _to try_ means neither.
+Status (2026-12-23): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
+to 4.7 done, 4.4 with a little left (`devjail -- <command>` first). Then the
+proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7). "Planned"
+below means just that. As parts get built, their section turns into how it
+works. Every claim marked _tested_ was tried, the rest comes from documentation
+or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -103,9 +103,85 @@ already.
       and lely refuses its work checkouts (`refusePaths`). Tried on the host
       (2026-12-20), in a throwaway checkout on `ubuntu:24.04`: the box starts
       once its home volume is mounted with `nocopy`, a second pane joins, the
-      self-check passes, and Claude's login works. Left: the same with the
-      Rust project's box (4.6), and `image-test.sh` starting its box through
-      the launcher instead of its own copy of the `podman run` arguments.
+      self-check passes, and Claude's login works. The same with the Rust
+      project's box, in daily use since (2026-12-23). Left, in this order
+      (decided 2026-12-23), each a session of its own:
+      1. **`devjail -- <command> [argument…]`** (proposed 2026-12-23): the
+         command in the project's box instead of a login shell. What the
+         rest needs, so it comes first.
+         - It runs in a login shell's environment (`bash --login -c`, so the
+           profile's `PATH`), in the current directory as a shell would, and
+           joins the running box or starts one, with all of a start's checks.
+           Its exit status is the command's.
+         - It counts as a devjail shell: a box doesn't stop under it when the
+           last interactive shell leaves, and it stops the box when it's the
+           last out. Mind: bash runs the last simple command of `-c` in its
+           own place (an exec), which would drop the `devjail-shell` marker
+           in `argv[0]` that `stop_if_last_out` counts; something must keep
+           the marked bash alive, such as a command after it.
+         - `--tty` only when stdin is a terminal, so a script can pipe into
+           it and read its output; the pane mark only in a tmux pane with a
+           terminal.
+         - _To check_: what reaches the command without `--tty` on Ctrl+C,
+           and when a closed pane hangs up the launcher.
+         - Its uses: `image-test.sh` through the launcher (3 below), the
+           launcher's test on the host ("Tests" in
+           [The module](../devjail/README.md#the-module)), the pane-close test
+           (2), a tmux key for `devjail -- nvim`.
+      2. **Closing a box's pane leaves the box running** (_tested_
+         2026-12-23): the stop after the last shell (step 8 of
+         [The launcher](../devjail/README.md#the-launcher)) doesn't happen.
+         - The test, in a throwaway checkout (`~/git/test-pane-close`), the
+           box's only shell in pane `%7`: before, `podman top <box> args`
+           showed `sleep infinity` and `devjail-shell --login`;
+           `tmux kill-pane -t %7`; `podman ps` showed the box still up a
+           minute and two minutes later. Not looked at after the kill: what
+           `podman top` showed, and whether the launcher or its
+           `podman exec` still ran on the host.
+         - Not the test: closing the alacritty window (seen 2026-12-23).
+           Every window is a tmux session of its own in the group `main`
+           (`[terminal.shell]` in `config/alacritty/alacritty.toml`), and
+           `destroy-unattached keep-last` in `config/tmux/tmux.conf` destroys
+           only that session. Its windows and panes stay with the group, so
+           the box rightly keeps running, its pane still in the other
+           windows.
+         - Possible causes, each unchecked:
+           - The box's shell outlives the pane: a `podman exec` whose client
+             dies may leave its process running in the box, as conmon holds
+             its terminal. `stop_if_last_out` then counts one shell left.
+           - The trap never runs: bash runs a trap only once the foreground
+             command has ended, so a `podman exec` that lives on without its
+             terminal keeps the launcher waiting.
+           - The trap runs but stops early: `say` writes to stderr, which is
+             the closed pane's terminal, and a failed write under `errexit`
+             ends `stop_if_last_out` before its `podman stop`.
+             `tests/exit-test.sh` sends SIGHUP with a live stderr, so it
+             wouldn't see this.
+         - First, to tell them apart, after a `kill-pane`:
+           `podman top <box> args` (is `devjail-shell` still there?), and on
+           the host `pgrep --full --list-full 'devjail|podman exec'` (is the
+           launcher or its `podman exec` still alive?). The launcher's last
+           words go to the dead terminal, so a log file for a run would show
+           how far its trap got.
+         - Fixes, by cause: the trap ends the launcher's own shell in the box,
+           found by a mark of its own (a token in its `argv[0]`, say), before
+           `stop_if_last_out` counts; it doesn't wait for a `podman exec`
+           without a terminal; its writes can fail without ending it. Then
+           `exit-test.sh` gets a case with stderr closed.
+         - The test box may still be running: `podman stop <box>`, then
+           `devjail remove ~/git/test-pane-close`.
+      3. **`image-test.sh` through the launcher**, instead of its own copy of
+         the `podman run` arguments, so the two can't drift apart. A change
+         to the code, not a test to run in a box, as podman doesn't run in
+         one. The launcher already evaluates the tag without `--impure`,
+         builds and loads the image, reads its labels, checks the store's
+         owner and runs `activate`; what stays in the test is a throwaway
+         checkout and its checks as `devjail --` commands. The image
+         installable goes in through `DEVJAIL_NIX_IMAGE`, the base image as
+         the `image` of a `devcontainer.json` in the throwaway checkout. Open:
+         the checkout needs `devjail lock`, which asks for sudo, as the test
+         can't be root; and the clean-up, as `devjail remove` asks on the
+         terminal and needs sudo too.
    5. **The fixes from the review inside the box** ("To try" 9 in
       [`devjail/README.md`](../devjail/README.md#to-try); next, decided
       2026-12-20). Done when the canary no longer fires on the host, with a
@@ -135,19 +211,28 @@ already.
       step 6 (proposed 2026-12-21), as only mDNS answers there now. The limits
       in the box are as set (2026-12-21): `/sys/fs/cgroup/memory.max` the
       settings' limit, `memory.swap.max` 0, `pids.max` 2048; by hand for now,
-      later the launcher's test on the host (wished in "Tests"). Left, two
-      decisions:
-      - **A tripwire** (proposed 2026-12-20, undecided): at each prompt the
-        guard knows the current folder and its checkout; it could also check
-        each folder between them and warn when one holds a `.git` or a bare
-        layout, which is exactly what git would have found. Instead of a watcher
-        process on the host: inotify needs a watch per folder, and misses
-        what's made in a new folder before its watch is added; fanotify
-        watches a whole mount without that gap, but needs root.
-      - **The rest, proposed as accepted or put off:** `rm -rf .git` (loses
-        unpushed commits and the index, reaches nothing outside); what the
-        home volume keeps (stays in the box); the token inside (Open 2); user
-        namespaces (step 5); the LAN (step 6); no CPU limit.
+      later the launcher's test on the host (wished in "Tests"). Done with the
+      decisions on what was left (2026-12-23):
+      - **No tripwire** for now. At each prompt the guard could also check
+        each folder between the current one and its checkout, and warn when
+        one holds a `.git` or a bare layout. But the guard already makes
+        such a repository harmless in that shell, so it would only warn
+        sooner than the launcher's scan. It can't cover programs not started
+        from a guarded shell, as it runs where the guard does. And in
+        nixfiles it would fire on neotest-testmate's ignored test
+        repositories. Again with the inventory ("git in a shared checkout").
+        A watcher process on the host instead: inotify needs a watch per
+        folder, and misses what's made in a new folder before its watch is
+        added; fanotify watches a whole mount without that gap, but needs
+        root.
+      - **Accepted:** `rm -rf .git` (loses unpushed commits and the index,
+        reaches nothing outside; push often); what the home volume keeps (a
+        program the agent leaves in `~/.cargo/bin` runs again, but only in
+        that project's box); no CPU limit (a busy build costs the host time
+        only; a setting that leaves the host a few cores could come later,
+        as the laptop runs hot).
+      - **Put off:** the token inside (Open 2) and the LAN, to the proxy
+        (step 6); user namespaces, to seccomp (step 5).
    6. **The Rust project, cargo and rustup.** Built (2026-12-21): the
       project's `.devcontainer/devcontainer.json` (the MCR image pinned by
       tag) and `rust-toolchain.toml` (1.100.1, with `rust-analyzer`); cargo
@@ -161,24 +246,61 @@ already.
       the profile's name (`container`), which a box doesn't have, nor the
       profile marker `install.sh` writes, so `config/bashrc` exports
       `NIXFILES_CONTAINER` in any container and the theme goes by that
-      (_to try_ in a new box).
-      Left: the project has no `Cargo.toml` yet, so rust-analyzer took the
-      lone `main.rs` for a cargo script, which needs nightly's `-Z` options,
-      and failed to load the workspace; with a `Cargo.toml` (`cargo init`),
-      rust-analyzer loads without errors. Also: the toolchain still there
-      after a restart of the box (`ls ~/.rustup/toolchains`), and nvim's
-      complaints on the MCR image, if any. Done when all of that holds. A
-      second shell kept the home volume's toolchain once the fix in "Cargo
-      and rustup" was in (2026-12-21).
-   7. **A first real session** on the project with the agent; what it teaches
-      goes back into the docs.
-5. **Seccomp**, after the core of the Rust box: a profile of our own, see
+      (_to try_ in a new box). Without a `Cargo.toml`, rust-analyzer took the
+      lone `main.rs` for a cargo script, which needs nightly's `-Z` options.
+      Done (2026-12-23), after days of work in the box: with a `Cargo.toml`,
+      rust-analyzer loads without errors, the toolchain stays after a
+      restart, and the prompt and nvim work as they should. A second shell
+      kept the home volume's toolchain once the fix in "Cargo and rustup" was
+      in (2026-12-21).
+   7. **A first real session** on the project with the agent. Done
+      (2026-12-23): the review inside the box (4.5), then days of work on the
+      project. What it taught: the planted repositories (4.5), and that the
+      push popup wants lazygit for more involved work and its colours
+      ([Credentials](../devjail/README.md#credentials)).
+5. **Seccomp**, after the proxy (decided 2026-12-23): a profile of our own, see
    [Starting a box](../devjail/README.md#starting-a-box).
-6. **The proxy**: Squid, its socket, shadow mode, the lists (see
-   [Network](../devjail/README.md#network)). Then the agents run without
-   prompts. With it, whether pasta's options can stop mapping the host for
-   the box (moved here from 4.5, proposed 2026-12-21).
-7. **The nixfiles box**: default image, Nix in the box.
+6. **The proxy**, next (decided 2026-12-23, before seccomp): Squid, its socket,
+   shadow mode, the lists (see [Network](../devjail/README.md#network)). Then
+   the agents run without prompts. With it, whether pasta's options can stop
+   mapping the host for the box (moved here from 4.5, proposed 2026-12-21).
+7. **The nixfiles box**: default image, Nix in the box; after the proxy
+   (decided 2026-12-23). There's one machine, on the `lely` profile, so
+   whatever the agent changes in nixfiles reaches work's profile at my next
+   switch: the profiles share `home/common.nix` and `home/modules/`. That
+   switch evaluates with `--impure`, and always will, as work's secrets come
+   from a checkout outside the flake. So the agent's Nix, evaluated on the
+   host, can read any file I can, and a fixed-output derivation, which the
+   daemon builds with network, can send it out, before anything activates.
+   After activation it runs as me anyway (activation scripts, bashrc, user
+   units). The review before a switch is the boundary, whatever the box's
+   own profile; a box without the proxy would also have a wider network than
+   Claude on the host has now. What the box needs (found 2026-12-23):
+   - A `devjail-nixfiles` profile and its image: `devjail-rust` without its
+     Rust part, plus CA certificates (`NIX_SSL_CERT_FILE` from `cacert`, as
+     `ubuntu:24.04` has none) and a `nix.conf` with flakes on (no `/etc/nix`
+     in a box).
+   - The launcher picking the image per project, now one `nixImage` for all
+     (`home/modules/devjail.nix`); `DEVJAIL_NIX_IMAGE` until the project
+     settings.
+   - The flake's inputs in the image (proposed), so evaluating nixfiles in
+     the box works offline and the proxy's list stays short; they're not in
+     the activation package's closure.
+   - `nix-switch.sh` in a box: `resolve_profile` (`lib/profile.sh`) takes
+     `container` in any container, which is work's profile; it should
+     recognise a box. And `home-manager` on `PATH`, else it `nix run`s it from
+     the network.
+   - The launcher's scan warns at every start about the 10 ignored `.git`
+     folders under neotest-testmate (`.sandbox/deps`, the fixtures'
+     `build/_deps`): remove them first, or the inventory (git in a shared
+     checkout). Not by skipping ignored folders, as `.gitignore` is the box's.
+   - A review that's hard to skip (decided 2026-12-23): a check before each
+     switch that shows what changed since the last switch, from outside the
+     checkout (see [The host](#the-host-config-on-a-switch-only)).
+   - Not in the box: what needs podman (`image-test.sh`, neotest-testmate's
+     `make check`), and `nix flake check` over the `lely` configuration,
+     which needs the secrets checkout. Under seccomp, nix's build sandbox
+     ("To try" 3), likely `sandbox = false` in the box's `nix.conf`.
 8. **The work box**: the project's own image, Copilot, the private list of
    hosts.
 9. **Move the agents off the host.** Claude's permission rules and sandbox there
@@ -379,6 +501,17 @@ flowchart LR
     Should it come back: `git+file://…?ref=HEAD` leaves unstaged edits out and
     sets `self.rev`, which the generation could record (_tested_ on a toy
     repository).
+- **Decided** (2026-12-23), for the nixfiles box: a check before each
+  switch that shows everything changed since the last switch and asks. Not a
+  refusal of a dirty tree, which a switch of my own edits needs. What I review
+  now is the unstaged diff, and a box's commits never show there; nor do tracked
+  files marked skip-worktree in the index the box writes. So the check snapshots
+  the tree it switches (the tracked files the flake sees, as a git tree, made
+  with a scratch index), keeps that hash on the host outside the checkout, and
+  shows the diff from the last one; a snapshot whose objects are gone gets a
+  loud warning instead. It can't live in `bin/`, which the agent can edit: it
+  comes from the store, installed by a switch, so the version that runs is one I
+  reviewed.
 - **The price:** a config change on the host takes a switch.
 
 ### nvim's plugins through Nix
