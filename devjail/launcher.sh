@@ -19,8 +19,8 @@
 #   Run it on the host, in a git checkout. The checkout is mounted at the same
 #   path in the box, and the shell starts in the current directory. A second
 #   devjail in the same checkout (another tmux pane) joins the same box. The
-#   box stops when its last devjail shell exits; what it added to /nix goes
-#   with it, its home volume stays.
+#   box stops when its last devjail shell exits, or its pane closes; what it
+#   added to /nix goes with it, its home volume stays.
 #
 #   -- <command> [argument…]: runs the command in the box instead of a
 #   shell, in a login shell's environment (the profile's PATH) and the
@@ -86,6 +86,8 @@
 #   that has had a box, one path a line, for host-shell.bash, which keeps the
 #   host's git from finding a repository a box planted there. Pruned only by
 #   devjail remove, as what a box planted stays while the folder does.
+#   exit-watch.log, beside it, says what the exit watch did for a launcher
+#   that ended during a shell (a closed pane, a kill), as the pane is gone.
 #
 # Environment:
 #   DEVJAIL_NIX_IMAGE - overrides nixImage, to try another profile.
@@ -104,8 +106,12 @@ usage() {
 }
 
 # Progress for me, on stderr, so it never mixes with what the shell prints.
+# A write that fails is let go: after a closed tmux pane, stderr is a hung-up
+# terminal (writes fail, tried 2026-12-24 under script(1)), and a failed say
+# under errexit would end the launcher wherever it says something. on_exit
+# turns errexit off for itself as well, for the writes that aren't say's.
 say() {
-    printf 'devjail: %s\n' "$1" >&2
+    printf 'devjail: %s\n' "$1" >&2 || true
 }
 
 die() {
@@ -119,7 +125,9 @@ die() {
 # closed or respawned tmux pane ends the launcher (tested 2026-12-22), where
 # the code after the signal never runs. Another trap would replace it, so what
 # needs undoing goes in these variables instead, and each step undoes only
-# what was done.
+# what was done. Leaving the box after a shell isn't the trap's: a closed pane
+# can kill the launcher before or during it, so a watcher does that
+# (start_exit_watch).
 
 # True while the pane carries the checkout (mark_pane).
 pane_marked=false
@@ -127,19 +135,24 @@ pane_marked=false
 # before activate or the self-check passed, it would be joined by the next
 # devjail, which runs neither.
 unfinished_box=""
-# True while a shell of this launcher runs in the box, so the last one out
-# stops it even when a closed pane ended the launcher (stop_if_last_out).
-shell_open=false
 # activate's log while it's only scratch.
 scratch_activate_log=""
 
+# argv[0] of every devjail shell in a box carries the marker, so the last one
+# out can tell whether others are still in. This launcher's own shell adds a
+# token of its own ($$ is unique among the host's running launchers,
+# SRANDOM against a pid used again), so after a closed pane the launcher can
+# find the shell it left behind in the box and end it.
+shell_marker="devjail-shell"
+own_shell_name="${shell_marker}:$$.${SRANDOM}"
+
 on_exit() {
+    # Every step runs, whatever the one before did: errexit would end the
+    # trap at the first failure, before what comes after it.
+    set +o errexit
     unmark_pane
     if [[ -n ${unfinished_box} ]]; then
         podman stop --time 0 "${unfinished_box}" >/dev/null 2>&1 || true
-    fi
-    if [[ ${shell_open} == true ]]; then
-        stop_if_last_out
     fi
     if [[ -n ${scratch_activate_log} ]]; then
         rm --force "${scratch_activate_log}"
@@ -164,6 +177,135 @@ unmark_pane() {
     [[ ${pane_marked} == true ]] || return 0
     tmux set-option -p -u -t "${TMUX_PANE}" @devjail_checkout 2>/dev/null || true
     pane_marked=false
+}
+
+# Lists the devjail shells in the box: sets own_shell_pid and own_shell_group
+# for this launcher's own shell (empty when it's gone), and
+# other_shells_count for the rest. podman top looks from the box's pid
+# namespace, so the ids are the box's, for a kill there. A subshell bash
+# forks shows its parent's argv[0], so of two with this launcher's name the
+# one leading its process group is the shell. Returns 1 when podman can't
+# list the box.
+list_box_shells() {
+    local process_listing process_id process_group process_argv0
+    own_shell_pid=""
+    own_shell_group=""
+    other_shells_count=0
+    process_listing="$(podman top "${box_name}" pid pgid args 2>/dev/null)" || return 1
+    while read -r process_id process_group process_argv0 _; do
+        [[ ${process_argv0} == "${shell_marker}"* ]] || continue
+        if [[ ${process_argv0} != "${own_shell_name}" ]]; then
+            other_shells_count=$((other_shells_count + 1))
+        elif [[ -z ${own_shell_pid} || ${process_id} == "${process_group}" ]]; then
+            own_shell_pid="${process_id}"
+            own_shell_group="${process_group}"
+        fi
+    done <<<"${process_listing}"
+}
+
+# Sends a signal to this launcher's own shell in the box, to its whole
+# process group when the shell leads one, as it does with a terminal: a
+# command after -- runs in that group, and an interactive bash passes a
+# SIGHUP on to its jobs. kill is bash's own, so the box needs nothing more.
+signal_own_shell() {
+    local signal_name="$1"
+    local signal_target="${own_shell_pid}"
+    [[ ${own_shell_group} != "${own_shell_pid}" ]] || signal_target="-${own_shell_pid}"
+    podman exec "${box_name}" bash -c 'kill -s "$1" -- "$2"' bash "${signal_name}" "${signal_target}" >/dev/null 2>&1 || true
+}
+
+# Leaves the box: stops it (which --rm then removes) when no other devjail
+# shell is in it, and scans the checkout once more. Else it ends this
+# launcher's own shell, should that still run: after a closed pane it does,
+# as conmon holds its terminal in the box, and it would keep the box up for
+# good. A SIGHUP, as from a closed terminal, then a SIGKILL when it's still
+# there some 2 s later. Then counted again, so a shell that left meanwhile
+# in another pane, whose launcher still saw this one, doesn't leave the box
+# up with nobody in it. After each shell, by the launcher, or by the exit
+# watch when the launcher ended during one.
+stop_if_last_out() {
+    local listing_round hangup_sent=false
+    for listing_round in {1..20}; do
+        if ! list_box_shells; then
+            # Never a stop on a guess: a box podman can't list may still
+            # have shells in it.
+            if box_is_running; then
+                say "can't list the shells in ${box_name}; leaving it running"
+            else
+                warn_about_checkout
+            fi
+            return 0
+        fi
+        if ((other_shells_count == 0)); then
+            say "last shell out; stopping ${box_name}"
+            podman stop --time 2 "${box_name}" >/dev/null 2>&1 || true
+            warn_about_checkout
+            return 0
+        fi
+        [[ -n ${own_shell_pid} ]] || return 0
+        if [[ ${hangup_sent} == false ]]; then
+            signal_own_shell HUP
+            hangup_sent=true
+        elif ((listing_round == 11)); then
+            signal_own_shell KILL
+        fi
+        sleep 0.2
+    done
+    say "the shell this launcher left in ${box_name} doesn't end, so the box stays up"
+}
+
+# The exit watch, still in "On exit", so the test takes it along: leaving
+# the box for a launcher that ended during a shell without doing it
+# itself. A closed tmux pane hangs up the launcher, and a moment later the
+# host's bash in the pane passes the SIGHUP on to the launcher's whole process
+# group. That second one kills the launcher before or during its EXIT trap,
+# so the trap can't be what stops the box: 5 times in 8 the trap didn't even
+# start, and a trap that ignored further signals got no further (tried
+# 2026-12-24, a stand-in run by an interactive bash under script(1)).
+#
+# So a watcher, a subshell of the launcher, holds the read end of a pipe whose
+# write end only the launcher keeps open. It ignores the pane's signals, and
+# its children inherit that. When the launcher ends, however it ends (SIGKILL
+# too), the pipe closes. If the launcher said "done" first, its own
+# stop_if_last_out ran and the watcher just ends. Otherwise the watcher runs
+# stop_if_last_out for it. The stand-in's watcher did so in 6 hangups of 6,
+# and on a SIGKILL.
+
+# Where the watcher's words go, as the pane they'd go to is closed. Only a
+# launcher that ended without leaving the box writes there. Set at start, so
+# the test can point it elsewhere.
+exit_watch_log="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/exit-watch.log"
+# The launcher's end of the pipe, while a shell runs.
+exit_watch_fd=""
+
+watch_launcher() {
+    trap '' HUP INT TERM
+    set +o errexit
+    local watch_line=""
+    read -r watch_line || true
+    [[ ${watch_line} != "done" ]] || return 0
+    {
+        printf '%s %s: the launcher ended during a shell; leaving the box for it\n' \
+            "$(date --iso-8601=seconds)" "${box_name}"
+        stop_if_last_out
+        printf '%s %s: watch done\n' "$(date --iso-8601=seconds)" "${box_name}"
+    } >>"${exit_watch_log}" 2>&1
+}
+
+# Right before the shell: from here on, the box is left when the launcher
+# ends, however it ends. Its own output goes to /dev/null, so it holds no
+# terminal and nothing keeps the pane open.
+start_exit_watch() {
+    mkdir --parents "${exit_watch_log%/*}"
+    exec {exit_watch_fd}> >(watch_launcher >/dev/null 2>&1)
+}
+
+# Once the launcher has left the box itself: the watcher can go.
+finish_exit_watch() {
+    [[ -n ${exit_watch_fd} ]] || return 0
+    printf 'done\n' 1>&"${exit_watch_fd}" 2>/dev/null || true
+    exec {exit_watch_fd}>&-
+    exit_watch_fd=""
 }
 
 # --- Shared by the start and the subcommands --------------------------------
@@ -952,28 +1094,14 @@ fi
 name_box "${project_root}"
 
 # The shell to open, also when joining: in the current directory when that's in
-# the project (mounted at the same path), else at the project's root. argv[0]
-# marks it, so the last one out can tell whether others are still in.
-shell_marker="devjail-shell"
+# the project (mounted at the same path), else at the project's root. Named
+# in argv[0] with own_shell_name (in "On exit").
 current_directory="$(realpath "${PWD}")"
 if [[ ${current_directory} == "${project_root}" || ${current_directory} == "${project_root}/"* ]]; then
     shell_directory="${current_directory}"
 else
     shell_directory="${project_root}"
 fi
-
-# Stops the box when no devjail shell is left in it (which --rm then removes),
-# and scans the checkout once more. After each shell, and from on_exit when a
-# signal ended the launcher during one.
-stop_if_last_out() {
-    local shells_left
-    shells_left="$(podman top "${box_name}" args 2>/dev/null | grep --count "^${shell_marker}" || true)"
-    if [[ ${shells_left} == 0 ]]; then
-        say "last shell out; stopping ${box_name}"
-        podman stop --time 2 "${box_name}" >/dev/null 2>&1 || true
-        warn_about_checkout
-    fi
-}
 
 # Opens the login shell, or runs the command given after --, and when it was
 # the last devjail shell in the box, stops the box (which --rm then removes).
@@ -992,23 +1120,27 @@ open_shell() {
         exec_options+=(--tty --env "TERM=${TERM:-xterm-256color}")
         mark_pane
     fi
-    # argv[0] of the box's bash carries the marker that stop_if_last_out
-    # counts. A command runs in a login shell, for the profile's PATH, and
-    # isn't the last of its -c string: bash would exec that one in its own
-    # place, dropping the marker, and the box would count as empty while the
-    # command runs. The exit after it keeps the marked bash waiting, and
-    # passes the command's status on.
-    local box_shell=(bash -c 'exec -a "$1" bash --login' bash "${shell_marker}")
+    # argv[0] of the box's bash carries this launcher's name for it, with the
+    # marker that stop_if_last_out counts. A command runs in a login shell,
+    # for the profile's PATH, and isn't the last of its -c string: bash would
+    # exec that one in its own place, dropping the name, and the box would
+    # count as empty while the command runs. The exit after it keeps the
+    # named bash waiting, and passes the command's status on.
+    local box_shell=(bash -c 'exec -a "$1" bash --login' bash "${own_shell_name}")
     if ((${#requested_command[@]} > 0)); then
         local command_script='"$@"; exit "$?"'
         box_shell=(bash -c 'exec -a "$1" bash --login -c "$2" "$1" "${@:3}"'
-            bash "${shell_marker}" "${command_script}" "${requested_command[@]}")
+            bash "${own_shell_name}" "${command_script}" "${requested_command[@]}")
     fi
-    shell_open=true
-    podman exec "${exec_options[@]}" "${box_name}" "${box_shell[@]}" || shell_status=$?
-    shell_open=false
+    start_exit_watch
+    # The pipe closed for podman, so a client that lingers after the
+    # launcher can't keep the watcher waiting.
+    podman exec "${exec_options[@]}" "${box_name}" "${box_shell[@]}" {exit_watch_fd}>&- || shell_status=$?
     unmark_pane
     stop_if_last_out
+    # Only now: a launcher killed during its own stop has the watcher do it
+    # again, which does no harm.
+    finish_exit_watch
     return "${shell_status}"
 }
 

@@ -1219,21 +1219,26 @@ yet is marked _not yet_ below.
    (step 5) denies
    them, it reports whether user namespaces work, without stopping. A failed
    check stops the box. Built, except "no host paths but the project".
-8. **On every way out** (2026-12-22): one EXIT trap, set first thing, which
-   bash runs on a normal exit, on a refusal, and when Ctrl+C, SIGTERM or the
-   SIGHUP of a closed or respawned tmux pane ends the launcher, where the
-   code after the signal never runs (_tested_). It unmarks the pane; stops a
-   box it started that has had no shell yet, as one left half set up by a
-   Ctrl+C during `activate` or the self-check would be joined by the next
-   `devjail`, which runs neither; stops the box when the last shell leaves;
-   and removes `activate`'s log unless it's kept for a failure. While a shell
-   runs, Ctrl+C reaches the box's shell, not the launcher
-   (`podman exec --tty` passes it on as a key). Not yet: the stop when a
-   closed pane ended the last shell. After `tmux kill-pane` the box stayed up
-   (_tested_ 2026-12-23); the test, the possible causes and the fixes are in
-   step 4.4 of [`docs/devjail.md`](../docs/devjail.md#plan). Closing a
-   terminal window closes no pane, as each window is a tmux session in a
-   group that keeps the panes, so the box rightly runs on then.
+8. **On every way out** (2026-12-22): one EXIT trap, set first thing, which bash
+   runs on a normal exit, on a refusal, and when Ctrl+C, SIGTERM or the SIGHUP
+   of a closed or respawned tmux pane ends the launcher, where the code after
+   the signal never runs (_tested_). It unmarks the pane; stops a box it started
+   that has had no shell yet, as one left half set up by a Ctrl+C during
+   `activate` or the self-check would be joined by the next `devjail`, which
+   runs neither; stops the box when the last shell leaves; and removes
+   `activate`'s log unless it's kept for a failure. While a shell runs, Ctrl+C
+   reaches the box's shell, not the launcher (`podman exec --tty` passes it on
+   as a key). Leaving the box after a shell isn't the trap's: a closed pane
+   hangs up the launcher, and the host's bash in the pane sends a second SIGHUP
+   that can kill it before or during the trap. So a watcher does it, on a pipe
+   only the launcher holds, ignoring the pane's signals: at the pipe's close
+   without the launcher's `done`, it leaves the box for it. Leaving: with no
+   other devjail shell in the box, the stop; else the launcher's own shell,
+   which conmon may keep running, gets SIGHUP then SIGKILL, found by its name in
+   `argv[0]` (`devjail-shell:<pid>.<random>`). _Tested_ on the host 2026-12-24
+   (step 4.4 of [`docs/devjail.md`](../docs/devjail.md#plan)). Closing a
+   terminal window closes no pane, as each window is a tmux session in a group
+   that keeps the panes, so the box rightly runs on then.
 
 ## What we learned
 

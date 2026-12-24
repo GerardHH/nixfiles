@@ -99,20 +99,20 @@ as a flake output, is done (2026-12-19; its test:
 `devjail/tests/image-test.sh`). 4.3, the `devjail-rust` profile, is done
 (2026-12-20). 4.4, the launcher, is built and in daily use on tsk (2026-12-23);
 left, a session each and in this order (decided 2026-12-23), after
-`devjail -- <command>` (done 2026-12-24): the box staying up after its last pane
-is closed with `tmux kill-pane` (tried 2026-12-23; three possible causes and a
-first look to tell them apart are in the plan); and `image-test.sh` through the
-launcher, its checks run as `devjail --` commands (`docs/devjail.md`, step 4.4,
-with what each needs). Wished with it: a tmux key for `devjail -- nvim`. 4.5,
-the fixes from the agent's review inside the box, is done with its decisions
-(2026-12-23): no tripwire, the rest accepted or put off to the proxy and
-seccomp. 4.6, the Rust project (`tsk`), and 4.7, a first real session, are done
-(2026-12-23): days of work in the box. Built (2026-12-22): the host guard loads
-with `eval "$(devjail init bash)"` and keeps the host's git out of submodules
-and hooks, as a planted submodule got past the pin. Built (2026-12-22): the push
-popup, `M-g` in a box's tmux pane running `devjail push` on the host
-("Credentials" in `devjail/README.md`); its test passes without tmux. Tried on
-the host (2026-12-22): the popup opens; push stopped at an empty
+`devjail -- <command>` and the stop when a box's pane is closed (both done and
+tested on the host 2026-12-24; the stop runs from a watcher, as the host's bash
+sends a second SIGHUP that kills the launcher in its trap): `image-test.sh`
+through the launcher, its checks run as `devjail --` commands
+(`docs/devjail.md`, step 4.4, with what each needs). Wished with it: a tmux key
+for `devjail -- nvim`. 4.5, the fixes from the agent's review inside the box, is
+done with its decisions (2026-12-23): no tripwire, the rest accepted or put off
+to the proxy and seccomp. 4.6, the Rust project (`tsk`), and 4.7, a first real
+session, are done (2026-12-23): days of work in the box. Built (2026-12-22): the
+host guard loads with `eval "$(devjail init bash)"` and keeps the host's git out
+of submodules and hooks, as a planted submodule got past the pin. Built
+(2026-12-22): the push popup, `M-g` in a box's tmux pane running `devjail push`
+on the host ("Credentials" in `devjail/README.md`); its test passes without
+tmux. Tried on the host (2026-12-22): the popup opens; push stopped at an empty
 `objects/info/alternates` Claude Code's sandbox left in tsk's `.git`, which now
 passes (with entries it's shown and refused). Built (2026-12-22): `p` pushes,
 `P` force-pushes a branch an amend or a rebase rewrote (the default branch with

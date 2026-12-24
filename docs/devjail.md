@@ -7,11 +7,12 @@ works, with its decisions, open questions and experiments, is in
 
 Status (2026-12-24): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
-to 4.7 done, 4.4 with a little left (`devjail -- <command>` done; next the
-pane-close stop). Then the proxy (step 6), before seccomp (step 5) and the
-nixfiles box (step 7). "Planned" below means just that. As parts get built,
-their section turns into how it works. Every claim marked _tested_ was tried,
-the rest comes from documentation or source code, and _to try_ means neither.
+to 4.7 done, 4.4 with a little left (`devjail -- <command>` and the stop when a
+pane closes done; next `image-test.sh` through the launcher). Then the proxy
+(step 6), before seccomp (step 5) and the nixfiles box (step 7). "Planned" below
+means just that. As parts get built, their section turns into how it works.
+Every claim marked _tested_ was tried, the rest comes from documentation or
+source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -143,25 +144,25 @@ already.
            `devjail -- sleep 60` running, an interactive `devjail` joined and
            left, and the sleep ran its full 60 s; a stop at that exit would
            have ended it within 2 s (`podman stop --time 2`).
-         - _To check_: what reaches the command without `--tty` on Ctrl+C,
-           and when a closed pane hangs up the launcher. Likely the same as
-           the first cause in 2 below: `podman exec` has no `--sig-proxy`,
-           so the client dies and the command runs on in the box, which
-           keeps it up.
+         - _To check_: what reaches the command without `--tty` on Ctrl+C.
+           `podman exec` has no `--sig-proxy`, so the client may die and
+           leave the command running in the box. Once a signal has ended the
+           launcher, its trap ends the command as it ends a closed pane's
+           shell (2 below), so what's left is whether Ctrl+C ends the
+           launcher at all, as bash waits for the client first.
          - Its uses: `image-test.sh` through the launcher (3 below), the
            launcher's test on the host ("Tests" in
            [The module](../devjail/README.md#the-module)), the pane-close test
            (2), a tmux key for `devjail -- nvim`.
-      2. **Closing a box's pane leaves the box running** (_tested_
-         2026-12-23): the stop after the last shell (step 8 of
-         [The launcher](../devjail/README.md#the-launcher)) doesn't happen.
+      2. **The stop when a pane closes** (closing a box's pane left the box
+         running, _tested_ 2026-12-23; a first fix in the trap still left it
+         running on the host, 2026-12-24; rebuilt on a watcher the same day,
+         and done: _tested_ on the host, 2026-12-24).
          - The test, in a throwaway checkout (`~/git/test-pane-close`), the
            box's only shell in pane `%7`: before, `podman top <box> args`
            showed `sleep infinity` and `devjail-shell --login`;
            `tmux kill-pane -t %7`; `podman ps` showed the box still up a
-           minute and two minutes later. Not looked at after the kill: what
-           `podman top` showed, and whether the launcher or its
-           `podman exec` still ran on the host.
+           minute and two minutes later.
          - Not the test: closing the alacritty window (seen 2026-12-23).
            Every window is a tmux session of its own in the group `main`
            (`[terminal.shell]` in `config/alacritty/alacritty.toml`), and
@@ -169,29 +170,61 @@ already.
            only that session. Its windows and panes stay with the group, so
            the box rightly keeps running, its pane still in the other
            windows.
-         - Possible causes, each unchecked:
-           - The box's shell outlives the pane: a `podman exec` whose client
-             dies may leave its process running in the box, as conmon holds
-             its terminal. `stop_if_last_out` then counts one shell left.
-           - The trap never runs: bash runs a trap only once the foreground
-             command has ended, so a `podman exec` that lives on without its
-             terminal keeps the launcher waiting.
-           - The trap runs but stops early: `say` writes to stderr, which is
-             the closed pane's terminal, and a failed write under `errexit`
-             ends `stop_if_last_out` before its `podman stop`.
-             `tests/exit-test.sh` sends SIGHUP with a live stderr, so it
-             wouldn't see this.
-         - First, to tell them apart, after a `kill-pane`:
-           `podman top <box> args` (is `devjail-shell` still there?), and on
-           the host `pgrep --full --list-full 'devjail|podman exec'` (is the
-           launcher or its `podman exec` still alive?). The launcher's last
-           words go to the dead terminal, so a log file for a run would show
-           how far its trap got.
-         - Fixes, by cause: the trap ends the launcher's own shell in the box,
-           found by a mark of its own (a token in its `argv[0]`, say), before
-           `stop_if_last_out` counts; it doesn't wait for a `podman exec`
-           without a terminal; its writes can fail without ending it. Then
-           `exit-test.sh` gets a case with stderr closed.
+         - The causes, tried without podman (2026-12-24): a stand-in
+           launcher in a pseudo-terminal from `script`, hung up by killing
+           `script`, as `kill-pane` closes the pane's terminal.
+           - The trap waiting for `podman exec`: ruled out. The EXIT trap
+             ran 4 ms after the hangup, also with a child that ignores
+             SIGHUP and runs on.
+           - The trap ending early: confirmed. `say` to the hung-up terminal
+             fails, and under `errexit` that ended the trap before its
+             `podman stop`.
+           - The box's shell outliving the pane: likely, unchecked, as conmon
+             holds its terminal in the box.
+           - The trap killed: confirmed once the first fix (`say` and the
+             trap without `errexit`, the box's shell ended from the trap)
+             failed on the host. That stand-in was the terminal's session
+             leader, where in tmux the host's interactive bash is. When that
+             bash gets the hangup, it sends a SIGHUP of its own to the
+             launcher's process group, and that second one kills the
+             launcher before or during its trap. Under an interactive bash,
+             the trap didn't start in 5 tries of 8, and got no further when
+             it ignored signals first.
+         - Built: a watcher that no signal to the pane reaches, so the trap
+           has no part in leaving the box. `open_shell` starts it right
+           before `podman exec`: a subshell of the launcher on the read end
+           of a pipe, which ignores HUP, INT and TERM (its children inherit
+           that). Only the launcher holds the write end; `podman exec` gets
+           it closed. When the launcher ends, however it ends (SIGKILL too),
+           the pipe closes. After a normal exit the launcher has left the box
+           itself and said `done` on the pipe, so the watcher just ends.
+           Otherwise the watcher leaves the box for it and logs that to
+           `~/.local/state/devjail/exit-watch.log`, as the pane is gone. Under
+           an interactive bash it did in 6 hangups of 6, and after a SIGKILL.
+         - Leaving the box (`stop_if_last_out`), by the launcher or the
+           watcher: each launcher names its shell in the box
+           `devjail-shell:<pid>.<random>` in `argv[0]`. It lists the box's
+           shells (`podman top <box> pid pgid args`) and stops the box when no
+           other shell is left. Otherwise it ends its own shell if that still
+           runs: SIGHUP, to the shell's process group when it leads one (with
+           a terminal it does), then SIGKILL about 2 s later. It counts again
+           after, so a shell that left meanwhile in another pane still gets
+           the box stopped. A box podman can't list is never stopped. `say`
+           lets a failed write go, and the trap runs without `errexit`.
+         - `tests/exit-test.sh` runs the real section against a fake podman:
+           all 21 checks pass, a second SIGHUP 10 ms behind the first and a
+           SIGKILL of the launcher alone among them. With the watcher made to
+           do nothing, 9 fail. The same section, as a job of an interactive
+           bash under `script`, had the box stopped in 6 hangups of 6.
+         - _Tested_ on the host after a switch (2026-12-24), in a throwaway
+           checkout's pane, all as expected. Its pane killed
+           (`tmux kill-pane -t <pane>`): no box in `podman ps` after 2 s, and
+           `exit-watch.log` saying so. With a second pane joined: after
+           killing one, one `devjail-shell:` left in `podman top <box> args`
+           and the box up; after killing the other, no box. The same for
+           `devjail -- sleep 300` in a pane. So the real `podman top` and
+           `podman exec … kill` work with the signals ignored, which the
+           tests can't show.
          - The test box may still be running: `podman stop <box>`, then
            `devjail remove ~/git/test-pane-close`.
       3. **`image-test.sh` through the launcher**, instead of its own copy of
