@@ -1112,8 +1112,8 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `try-git-mounts.sh` join it then.
   - Wished (2026-12-20): a test of the launcher itself on the host, on a
     throwaway checkout, which `image-test.sh` grows into or sits beside. It
-    needs the launcher to run a command in the box instead of a login shell
-    (e.g. `devjail -- <command>`, _not yet_), and a `devjail lock` of its
+    runs its checks in the box with `devjail -- <command>` (built 2026-12-24),
+    and needs a `devjail lock` of its
     checkout, which asks for sudo, as the test can't be root itself; at the
     end, `devjail remove`, which needs an answer from the terminal. What it
     should check:
@@ -1196,8 +1196,12 @@ yet is marked _not yet_ below.
    with `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)), and
    the project's `containerEnv`. Built: the checkout at its host path, the box's
    main process a `sleep`, each shell a `podman exec` of a login shell in the
-   current directory. While a shell runs in a tmux pane, the launcher marks the
-   pane with the checkout for the push popup ([Credentials](#credentials)).
+   current directory. `devjail -- <command> [argument…]` (2026-12-24) runs a
+   command there instead, in a login shell's environment, and counts as a shell
+   for the stop; it gets a terminal only when stdin and stdout are both one
+   (step 4.4 in [`docs/devjail.md`](../docs/devjail.md#plan)). While a shell
+   runs in a tmux pane, the launcher marks the pane with the checkout for the
+   push popup ([Credentials](#credentials)), a command only with a terminal.
    When the last one exits, the launcher stops the box. The
    home volume is mounted with `nocopy`: podman otherwise fills a new volume
    with what the base image has at that path, and on `ubuntu:24.04` that's

@@ -5,13 +5,13 @@ boxes nixfiles runs, and what the host needed first. What devjail is and how it
 works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
-Status (2026-12-23): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+Status (2026-12-24): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
-to 4.7 done, 4.4 with a little left (`devjail -- <command>` first). Then the
-proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7). "Planned"
-below means just that. As parts get built, their section turns into how it
-works. Every claim marked _tested_ was tried, the rest comes from documentation
-or source code, and _to try_ means neither.
+to 4.7 done, 4.4 with a little left (`devjail -- <command>` done; next the
+pane-close stop). Then the proxy (step 6), before seccomp (step 5) and the
+nixfiles box (step 7). "Planned" below means just that. As parts get built,
+their section turns into how it works. Every claim marked _tested_ was tried,
+the rest comes from documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -106,24 +106,48 @@ already.
       self-check passes, and Claude's login works. The same with the Rust
       project's box, in daily use since (2026-12-23). Left, in this order
       (decided 2026-12-23), each a session of its own:
-      1. **`devjail -- <command> [argument…]`** (proposed 2026-12-23): the
-         command in the project's box instead of a login shell. What the
-         rest needs, so it comes first.
+      1. **`devjail -- <command> [argument…]`** (proposed 2026-12-23, built
+         and done 2026-12-24, all its checks passed on the host): the command
+         in the
+         project's box instead of a login shell. What the rest needs, so it
+         comes first. In `open_shell` in `launcher.sh`, so a start and a join
+         take it alike.
          - It runs in a login shell's environment (`bash --login -c`, so the
-           profile's `PATH`), in the current directory as a shell would, and
-           joins the running box or starts one, with all of a start's checks.
-           Its exit status is the command's.
-         - It counts as a devjail shell: a box doesn't stop under it when the
-           last interactive shell leaves, and it stops the box when it's the
-           last out. Mind: bash runs the last simple command of `-c` in its
-           own place (an exec), which would drop the `devjail-shell` marker
-           in `argv[0]` that `stop_if_last_out` counts; something must keep
-           the marked bash alive, such as a command after it.
-         - `--tty` only when stdin is a terminal, so a script can pipe into
-           it and read its output; the pane mark only in a tmux pane with a
-           terminal.
+           profile's `PATH`; `config/bashrc` sets that before its
+           non-interactive `return`), in the current directory as a shell
+           would, and joins the running box or starts one, with all of a
+           start's checks. Its exit status is the command's; `devjail --`
+           without a command is wrong usage (2).
+         - It counts as a devjail shell: the marked bash runs
+           `"$@"; exit "$?"`, so the command isn't the last of the `-c`
+           string, which bash would exec in its place and drop the
+           `devjail-shell` marker that `stop_if_last_out` counts. _Tested_
+           without podman (2026-12-24): the marked bash stays the command's
+           parent, a lone `sleep` included; arguments with spaces, `$` and
+           quotes arrive as given; the command's status comes back.
+         - `--tty` (and `TERM`) only when stdin and stdout are both
+           terminals, so a script can pipe into it and read its output
+           without `\r\n`, echo, or its bytes taken for keys; stdin is always
+           passed. The pane mark only with a terminal. The interactive shell
+           keeps `--tty` always.
+         - _Tested_ on the host (2026-12-24), in a fresh checkout on
+           `ubuntu:24.04` (`/tmp/devjail-command-test`): `devjail -- true`
+           with no box starts it, runs and stops it; `devjail -- sh -c
+           'exit 3'` gives 3; `printf 'a\nb\n' | devjail -- wc -l` gives `2`
+           without `\r`; a `devjail -- sleep 10` beside an interactive
+           `devjail` in another pane returned after 10 s and left that shell
+           open, so a command leaving first doesn't stop the box under a
+           shell; `M-g` from `devjail -- nvim` opens the popup (which said
+           the repository had no commits yet, as it hadn't; the box lacked
+           git, as `ubuntu:24.04` has none). The other way round too: with a
+           `devjail -- sleep 60` running, an interactive `devjail` joined and
+           left, and the sleep ran its full 60 s; a stop at that exit would
+           have ended it within 2 s (`podman stop --time 2`).
          - _To check_: what reaches the command without `--tty` on Ctrl+C,
-           and when a closed pane hangs up the launcher.
+           and when a closed pane hangs up the launcher. Likely the same as
+           the first cause in 2 below: `podman exec` has no `--sig-proxy`,
+           so the client dies and the command runs on in the box, which
+           keeps it up.
          - Its uses: `image-test.sh` through the launcher (3 below), the
            launcher's test on the host ("Tests" in
            [The module](../devjail/README.md#the-module)), the pane-close test

@@ -72,7 +72,7 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-23 · devjail
+### 2026-12-24 · devjail
 
 Was "the devbox" until 2026-12-19. A container per project for the agent and me:
 goals, decisions, open questions, experiments and how it works in
@@ -98,11 +98,12 @@ each; start a session at the first one not done. 4.1, the name, is done:
 as a flake output, is done (2026-12-19; its test:
 `devjail/tests/image-test.sh`). 4.3, the `devjail-rust` profile, is done
 (2026-12-20). 4.4, the launcher, is built and in daily use on tsk (2026-12-23);
-left, a session each and in this order (decided 2026-12-23):
-`devjail -- <command>`; the box staying up after its last pane is closed with
-`tmux kill-pane` (tried 2026-12-23; three possible causes and a first look to
-tell them apart are in the plan); and `image-test.sh` through the launcher,
-which needs the first (`docs/devjail.md`, step 4.4, with what each needs). 4.5,
+left, a session each and in this order (decided 2026-12-23), after
+`devjail -- <command>` (done 2026-12-24): the box staying up after its last pane
+is closed with `tmux kill-pane` (tried 2026-12-23; three possible causes and a
+first look to tell them apart are in the plan); and `image-test.sh` through the
+launcher, its checks run as `devjail --` commands (`docs/devjail.md`, step 4.4,
+with what each needs). Wished with it: a tmux key for `devjail -- nvim`. 4.5,
 the fixes from the agent's review inside the box, is done with its decisions
 (2026-12-23): no tripwire, the rest accepted or put off to the proxy and
 seccomp. 4.6, the Rust project (`tsk`), and 4.7, a first real session, are done

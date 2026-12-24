@@ -8,6 +8,7 @@
 #
 # Usage:
 #   devjail [--help]
+#   devjail -- <command> [argument…]
 #   devjail lock [checkout]
 #   devjail unlock [checkout]
 #   devjail remove <checkout>
@@ -20,6 +21,13 @@
 #   devjail in the same checkout (another tmux pane) joins the same box. The
 #   box stops when its last devjail shell exits; what it added to /nix goes
 #   with it, its home volume stays.
+#
+#   -- <command> [argument…]: runs the command in the box instead of a
+#   shell, in a login shell's environment (the profile's PATH) and the
+#   current directory, joining the box or starting it as above. It counts as
+#   a devjail shell: the box doesn't stop under it, and stops when it's the
+#   last out. It gets a terminal only when stdin and stdout are both one, so
+#   a script can pipe into it and read its output.
 #
 #   lock: makes the checkout's .git/config immutable (sudo chattr +i), which
 #   devjail needs before it starts a box there. The checkout is the one around
@@ -83,8 +91,8 @@
 #   DEVJAIL_NIX_IMAGE - overrides nixImage, to try another profile.
 #
 # Returns:
-#   The exit status of the shell in the box; 1 when the launcher refuses or
-#   fails before that, 2 on wrong usage.
+#   The exit status of the shell in the box, or of the command after --; 1
+#   when the launcher refuses or fails before that, 2 on wrong usage.
 
 # The commands for the box are in single quotes on purpose: they expand in the
 # box, not here.
@@ -688,8 +696,22 @@ popup_for_pane() {
         "${BASH}" "${launcher_path}" push --wait "${pane_checkout}"
 }
 
+# The command devjail -- runs in the box; empty for a login shell.
+requested_command=()
 case "${1:-}" in
 "") ;;
+--)
+    # The rest is the command and its arguments, taken as they are: devjail
+    # reads no options after --. Then on as for a shell, through all of a
+    # start's or a join's checks.
+    shift
+    # Wrong usage, so 2, as for an unknown subcommand.
+    if (($# == 0)); then
+        say "devjail -- needs a command to run in the box"
+        exit 2
+    fi
+    requested_command=("$@")
+    ;;
 --help | -h)
     usage
     exit 0
@@ -953,19 +975,37 @@ stop_if_last_out() {
     fi
 }
 
-# Opens the login shell, and when it was the last devjail shell in the box,
-# stops the box (which --rm then removes). Returns the shell's status.
+# Opens the login shell, or runs the command given after --, and when it was
+# the last devjail shell in the box, stops the box (which --rm then removes).
+# Returns the shell's status, or the command's.
 open_shell() {
     local shell_status=0
-    mark_pane
+    # stdin always, so a script can pipe into a command. A terminal for the
+    # shell always, for a command only when stdin and stdout are both one: a
+    # terminal in the box would echo a pipe's input, take its control bytes
+    # for keys (Ctrl+C, Ctrl+D) and turn the output's \n into \r\n, and podman
+    # warns when stdin isn't one. The pane mark only with a terminal, as only then
+    # is the command what the pane shows, not a script's step that happens to
+    # run there.
+    local exec_options=(--interactive --workdir "${shell_directory}")
+    if ((${#requested_command[@]} == 0)) || [[ -t 0 && -t 1 ]]; then
+        exec_options+=(--tty --env "TERM=${TERM:-xterm-256color}")
+        mark_pane
+    fi
+    # argv[0] of the box's bash carries the marker that stop_if_last_out
+    # counts. A command runs in a login shell, for the profile's PATH, and
+    # isn't the last of its -c string: bash would exec that one in its own
+    # place, dropping the marker, and the box would count as empty while the
+    # command runs. The exit after it keeps the marked bash waiting, and
+    # passes the command's status on.
+    local box_shell=(bash -c 'exec -a "$1" bash --login' bash "${shell_marker}")
+    if ((${#requested_command[@]} > 0)); then
+        local command_script='"$@"; exit "$?"'
+        box_shell=(bash -c 'exec -a "$1" bash --login -c "$2" "$1" "${@:3}"'
+            bash "${shell_marker}" "${command_script}" "${requested_command[@]}")
+    fi
     shell_open=true
-    podman exec \
-        --interactive \
-        --tty \
-        --workdir "${shell_directory}" \
-        --env "TERM=${TERM:-xterm-256color}" \
-        "${box_name}" \
-        bash -c 'exec -a "$1" bash --login' bash "${shell_marker}" || shell_status=$?
+    podman exec "${exec_options[@]}" "${box_name}" "${box_shell[@]}" || shell_status=$?
     shell_open=false
     unmark_pane
     stop_if_last_out
