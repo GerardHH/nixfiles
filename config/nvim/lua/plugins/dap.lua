@@ -7,6 +7,20 @@ local function run_tests(args)
     vim.schedule(function() neotest.output_panel.open() end)
 end
 
+-- Runs the whole project with the summary open instead of the output panel:
+-- the panel gets every file's output in a row, so most of it scrolls away.
+local function run_project_tests()
+    local neotest = require("neotest")
+    -- Still cleared, so <leader>to shows only this run, and closed in case an
+    -- earlier run left it open.
+    neotest.output_panel.clear()
+    neotest.output_panel.close()
+    neotest.run.run({ suite = true })
+    -- Open before the results come in: neotest only unfolds failures in a
+    -- summary that is already open.
+    vim.schedule(function() neotest.summary.open() end)
+end
+
 return {
     {
         "mfussenegger/nvim-dap",
@@ -121,7 +135,7 @@ return {
         keys = {
             { "<leader>tt", function() run_tests() end, desc = "Test nearest test" },
             { "<leader>tf", function() run_tests(vim.fn.expand("%")) end, desc = "Test file tests" },
-            { "<leader>tp", function() run_tests({ suite = true }) end, desc = "Test project" },
+            { "<leader>tp", function() run_project_tests() end, desc = "Test project" },
             {
                 "<leader>td",
                 function() require("neotest").run.run({ strategy = "dap" }) end,
