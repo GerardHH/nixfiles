@@ -11,7 +11,7 @@
 #   devjail -- <command> [argument…]
 #   devjail lock [checkout]
 #   devjail unlock [checkout]
-#   devjail remove <checkout>
+#   devjail remove [--yes] <checkout>
 #   devjail init bash
 #   devjail push [--remote <name>] [checkout]
 #   devjail popup <tmux client> <tmux pane>
@@ -43,7 +43,9 @@
 #   checkout's line in the checkouts list (see State), and the folder. The
 #   folder is always named, never taken from the current directory; one that
 #   is half removed already (only its immutable .git/config left) works too.
-#   Refused while the checkout's box runs.
+#   Refused while the checkout's box runs. --yes skips the question, for a
+#   script without a terminal to answer from; what would be lost is still
+#   shown, and the refusals stay.
 #
 #   init bash: prints the guard for the host's bash, for ~/.bashrc to run
 #   with `eval "$(devjail init bash)"` after the prompt's own setup. In a
@@ -419,6 +421,14 @@ unlock_checkout() {
 }
 
 remove_checkout() {
+    # --yes only before the folder, and only spelled out: anything else in
+    # its place is taken for a folder, and fails as one that isn't there.
+    local skip_question=false
+    if [[ ${1:-} == --yes ]]; then
+        skip_question=true
+        shift
+    fi
+    (($# <= 1)) || die "devjail remove takes one checkout"
     local given_folder="${1:-}"
     [[ -n ${given_folder} ]] || die "devjail remove needs the checkout's folder, never the current one by default"
     local checkout_root git_config home_directory
@@ -455,10 +465,13 @@ remove_checkout() {
         volume_exists=true
         say "  and the box's home volume ${home_volume} (agent state, history, caches)"
     fi
-    local answer=""
-    # Without a terminal to answer from, read fails and nothing is removed.
-    read -r -p "Remove all of that? [y/N] " answer </dev/tty || true
-    [[ ${answer} == [yY] ]] || die "nothing removed"
+    # The question only: the refusals above hold with --yes too.
+    if [[ ${skip_question} == false ]]; then
+        local answer=""
+        # Without a terminal to answer from, read fails and nothing is removed.
+        read -r -p "Remove all of that? [y/N] " answer </dev/tty || true
+        [[ ${answer} == [yY] ]] || die "nothing removed"
+    fi
 
     if [[ -f ${git_config} ]] && is_immutable "${git_config}"; then
         say "taking the immutable flag off ${git_config} (sudo chattr -i)"
@@ -858,12 +871,18 @@ case "${1:-}" in
     usage
     exit 0
     ;;
-lock | unlock | remove)
+lock | unlock)
     (($# <= 2)) || {
         usage >&2
         exit 2
     }
     "${1}_checkout" "${2:-}"
+    exit
+    ;;
+remove)
+    # Apart from lock and unlock, as it also takes --yes.
+    shift
+    remove_checkout "$@"
     exit
     ;;
 init)

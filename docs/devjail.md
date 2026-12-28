@@ -5,14 +5,13 @@ boxes nixfiles runs, and what the host needed first. What devjail is and how it
 works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
-Status (2026-12-24): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+Status (2026-12-28): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
-to 4.7 done, 4.4 with a little left (`devjail -- <command>` and the stop when a
-pane closes done; next `image-test.sh` through the launcher). Then the proxy
-(step 6), before seccomp (step 5) and the nixfiles box (step 7). "Planned" below
-means just that. As parts get built, their section turns into how it works.
-Every claim marked _tested_ was tried, the rest comes from documentation or
-source code, and _to try_ means neither.
+to 4.7 done, and 4.4 too. Next the launcher's port from bash to Python (4.8).
+Then the proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7).
+"Planned" below means just that. As parts get built, their section turns into
+how it works. Every claim marked _tested_ was tried, the rest comes from
+documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -144,12 +143,12 @@ already.
            `devjail -- sleep 60` running, an interactive `devjail` joined and
            left, and the sleep ran its full 60 s; a stop at that exit would
            have ended it within 2 s (`podman stop --time 2`).
-         - _To check_: what reaches the command without `--tty` on Ctrl+C.
-           `podman exec` has no `--sig-proxy`, so the client may die and
-           leave the command running in the box. Once a signal has ended the
-           launcher, its trap ends the command as it ends a closed pane's
-           shell (2 below), so what's left is whether Ctrl+C ends the
-           launcher at all, as bash waits for the client first.
+         - Ctrl+C on a command without a terminal, _tested_ on the host
+           (2026-12-28): during `devjail -- sleep 300 | cat`, the box's only
+           shell, the launcher got control back and stopped the box itself, so
+           `exit-watch.log` has no entry. Not tried: the same beside another
+           shell, where the box stays and the command could run on in it. That
+           goes into `image-test.sh` with the port (4.8).
          - Its uses: `image-test.sh` through the launcher (3 below), the
            launcher's test on the host ("Tests" in
            [The module](../devjail/README.md#the-module)), the pane-close test
@@ -228,17 +227,20 @@ already.
          - The test box may still be running: `podman stop <box>`, then
            `devjail remove ~/git/test-pane-close`.
       3. **`image-test.sh` through the launcher**, instead of its own copy of
-         the `podman run` arguments, so the two can't drift apart. A change
-         to the code, not a test to run in a box, as podman doesn't run in
-         one. The launcher already evaluates the tag without `--impure`,
-         builds and loads the image, reads its labels, checks the store's
-         owner and runs `activate`; what stays in the test is a throwaway
-         checkout and its checks as `devjail --` commands. The image
-         installable goes in through `DEVJAIL_NIX_IMAGE`, the base image as
-         the `image` of a `devcontainer.json` in the throwaway checkout. Open:
-         the checkout needs `devjail lock`, which asks for sudo, as the test
-         can't be root; and the clean-up, as `devjail remove` asks on the
-         terminal and needs sudo too.
+         the `podman run` arguments, so the two can't drift apart. Built
+         and done (2026-12-28); what it checks is in "Tests" in
+         [The module](../devjail/README.md#the-module). _Tested_ on the host the
+         same day, all checks passed, from the checkout's root:
+
+         ```bash
+         devjail/tests/image-test.sh .#nix-image-devjail-rust \
+             'command -v claude-agent-acp' 'claude --version' 'nvim --headless +quitall'
+         ```
+
+         Decided (2026-12-28): it can run unattended, for a pipeline later. So
+         `devjail remove` got `--yes`, and only sudo may ask something. It
+         runs `launcher.sh` from the checkout, so a change is tested before a
+         switch.
    5. **The fixes from the review inside the box** ("To try" 9 in
       [`devjail/README.md`](../devjail/README.md#to-try); next, decided
       2026-12-20). Done when the canary no longer fires on the host, with a
@@ -315,12 +317,69 @@ already.
       project. What it taught: the planted repositories (4.5), and that the
       push popup wants lazygit for more involved work and its colours
       ([Credentials](../devjail/README.md#credentials)).
+   8. **The launcher's port from bash to Python**, next (decided 2026-12-28),
+      before the proxy, as that and the project settings are where the code
+      grows. `launcher.sh` has about 820 lines without comments, where the plan
+      said 300–500. What bash makes hard in it: the signals and the exit watch,
+      `errexit` and its exceptions, commands quoted inside commands, and tests
+      that cut functions out of the script with `sed`.
+      - **Why Python** (decided 2026-12-28): most of the launcher runs podman,
+        git and nix and reads a little JSON. Python's standard library has all
+        of that, so there's no other code to review; it runs from the checkout
+        without a build, as the tests do now; type hints with a strict checker
+        catch much of what a compiler would. Its start costs about what bash's
+        does (_tested_ 2026-12-28: 10–20 ms with the imports it needs, and
+        `launcher.sh init bash` 10 ms), so `devjail init bash` can stay in it.
+      - **Not Rust:** the compiler checks that errors are handled, and it gives
+        one binary to publish. But it takes crates for JSON, arguments and
+        signals, each with its own dependencies, in the tool that has to be
+        small enough to review; a build before every try; and more code for the
+        same podman calls. Worth another look if the launcher grows real logic,
+        such as a proxy of ours.
+      - **What stays the same:** the command line, the settings, the state
+        files, and what running boxes and home volumes go by: the name from the
+        path (`tr` replaces byte by byte, so an `é` becomes two dashes), or an
+        existing home volume is lost to its project; the image's labels; the
+        `devjail-shell:` marker; the pane's `@devjail_checkout`. No new
+        features in the port, so a difference is a mistake.
+      - **What stays bash:** `host-shell.bash`, as it runs in the host's shell,
+        and the short commands run in the box, where Python may be missing.
+      - **To mind:** the launcher starts in a checkout the box can
+        write, so Python may never import from the current directory or
+        `PYTHONPATH`, where a planted `json.py` would run on the host. So
+        isolated mode (`python3 -I`), in the package and in the tests, with a
+        test that plants one. SIGTERM and SIGHUP end Python without its
+        `finally` blocks unless handlers turn them into exceptions. The exit
+        watch becomes a process in a session of its own
+        (`start_new_session`), which a closed pane's signals don't reach.
+        Standard library only.
+      - **In this order,** each a session or less:
+        1. Widen the net while the launcher is still bash: the checks still
+           wished for in "Tests" in
+           [The module](../devjail/README.md#the-module), the refusals and the
+           limits first. The suites take the launcher to test as an argument
+           instead of running `bash launcher.sh`, so the same checks run
+           against both.
+        2. Port beside `launcher.sh`, a module per section of it: the
+           settings, the project and git checks with `lock`, `unlock`,
+           `remove` and `init`; then the start, the join and the exit watch;
+           then `push` and `popup`. `push-test.sh` and `image-test.sh` work
+           from the outside and stay; `exit-test.sh` and the scan's part of
+           `host-shell-test.sh` become unit tests.
+        3. Swap it in `launcher.nix`, with a linter and a type checker at the
+           build, as shellcheck is now. Switch, use it for some days, then
+           delete `launcher.sh`.
+      - **Done when** every suite passes against the port, `image-test.sh` on
+        the host too; the pane-close test of 4.4.2 passes by hand again; the
+        Rust project's box starts with the home volume it had; and
+        `launcher.sh` is gone.
 5. **Seccomp**, after the proxy (decided 2026-12-23): a profile of our own, see
    [Starting a box](../devjail/README.md#starting-a-box).
-6. **The proxy**, next (decided 2026-12-23, before seccomp): Squid, its socket,
-   shadow mode, the lists (see [Network](../devjail/README.md#network)). Then
-   the agents run without prompts. With it, whether pasta's options can stop
-   mapping the host for the box (moved here from 4.5, proposed 2026-12-21).
+6. **The proxy**, after the port (4.8) and before seccomp (decided 2026-12-23):
+   Squid, its socket, shadow mode, the lists (see
+   [Network](../devjail/README.md#network)). Then the agents run without
+   prompts. With it, whether pasta's options can stop mapping the host for the
+   box (moved here from 4.5, proposed 2026-12-21).
 7. **The nixfiles box**: default image, Nix in the box; after the proxy
    (decided 2026-12-23). There's one machine, on the `lely` profile, so
    whatever the agent changes in nixfiles reaches work's profile at my next
@@ -366,7 +425,8 @@ already.
 10. **More kinds**: a new entry in the settings, plus a devShell in a box with
     Nix (proposed) or an image of its own.
 
-Size, roughly: 300–500 lines of bash and 150 of Nix.
+Size, roughly: 300–500 lines of bash and 150 of Nix. The bash passed that before
+the proxy (about 820 lines, 2026-12-28): see 4.8.
 
 ## The boxes
 

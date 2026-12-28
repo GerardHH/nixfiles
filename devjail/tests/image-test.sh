@@ -1,31 +1,52 @@
 #!/usr/bin/env bash
 #
-# Tests a profile's /nix image the way the launcher will use it: evaluates its
-# tag, builds and loads it when podman lacks it, reads its labels, and starts a
-# box on it with the launcher's arguments as far as they matter here (no
-# capabilities, no new privileges, no network, keep-id with the host's uid).
-# In the box it checks that the box's user owns the store, that activate runs
-# offline, that a login shell finds nix through the devjail Home Manager
-# module, and that each command line given runs in such a shell.
+# Tests a profile's /nix image in a real box, started by the launcher itself
+# (launcher.sh beside this folder), so the test has no podman arguments of its
+# own that could drift from it. In a throwaway checkout it checks that:
+#
+# - the launcher refuses the checkout before devjail lock, and starts a box
+#   after it (which takes the image's build and load, activate and the
+#   launcher's self-check);
+# - a login shell finds nix through the devjail Home Manager module, and each
+#   command line given runs in such a shell;
+# - git works in the box, and the box can't change what the host's git runs
+#   (the checks of experiments/try-git-mounts.sh for the way we chose);
+# - unlock and remove are refused while the box runs, the box stops with its
+#   last shell and keeps its home volume, and remove leaves nothing behind.
 #
 # Usage:
 #   image-test.sh <image installable> [command line…]
 #
 #   The installable is a flake output made with lib.devjail.mkNixImage, e.g.
-#   `.#nix-image-container` from the root of a checkout. It's evaluated
-#   without --impure, as the launcher will. Each command line after it runs
-#   in a login shell in the box and must exit with 0, e.g.
-#   'nvim --headless +quitall'. Run it on the host; nothing runs as root.
+#   `.#nix-image-container` from the root of a checkout. The launcher
+#   evaluates it without --impure. Each command line after it runs in a login
+#   shell in the box, without a terminal, and must exit with 0 within a
+#   minute, e.g. 'nvim --headless +quitall'.
+#
+#   Run it on the host, as a user with rootless podman, nix, git, jq and
+#   lsattr. It asks nothing itself, so a pipeline can run it. Only
+#   devjail lock and remove need root, for chattr on the throwaway checkout's
+#   .git/config: sudo asks for a password on the terminal, or needs none, as
+#   on most CI machines.
 #
 # Environment:
 #   DEVJAIL_TEST_IMAGE - image to run the box from. Defaults to the Rust
-#                        dev-container image the first box will use. Any
-#                        image with bash and coreutils will do.
+#                        dev-container image the first box uses. It needs
+#                        bash and coreutils, and git when the profile has
+#                        none.
+#   TMPDIR - where the throwaway checkout goes. Its file system must take
+#            the immutable flag (ext4, btrfs and a recent kernel's tmpfs do).
+#
+# Settings:
+#   The launcher reads ~/.config/devjail/settings.json as always, for the
+#   memory limit and refusePaths; the images come from here. It works without
+#   the file.
 #
 # Outputs:
-#   One line per check (PASS, FAIL or INFO) and a summary. The box and its home
-#   volume are removed at the exit; the /nix image stays loaded, as the
-#   launcher would leave it, and the summary says how to remove it.
+#   One line per check (PASS, FAIL or INFO) and a summary, with the launcher's
+#   progress on stderr. The box, its home volume and the checkout are removed
+#   at the exit, also after a failure or Ctrl+C; the /nix image stays loaded,
+#   as the launcher leaves it.
 #
 # Returns:
 #   0 when every check passed, 1 when any failed or a precondition did, 2 on
@@ -44,12 +65,20 @@ image_installable="$1"
 shift
 login_command_lines=("$@")
 
-# The MCR Rust image, as the first box will run it; the experiments pulled it
-# already.
-box_base_image="${DEVJAIL_TEST_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
+launcher_file="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")/launcher.sh"
+base_image="${DEVJAIL_TEST_IMAGE:-mcr.microsoft.com/devcontainers/rust:1}"
 
-# The host's nix with what flakes need, whatever its nix.conf says.
-nix_command=(nix --extra-experimental-features 'nix-command flakes')
+# The launcher evaluates the installable from the throwaway checkout, where
+# `.` would be that checkout, so a relative path is made absolute here.
+flake_reference="${image_installable%%#*}"
+case "${flake_reference}" in
+"" | . | .. | ./* | ../*)
+    image_installable="$(realpath "${flake_reference:-.}")#${image_installable#*#}"
+    ;;
+*) ;;
+esac
+# For every launcher below, in place of the settings' nixImage.
+export DEVJAIL_NIX_IMAGE="${image_installable}"
 
 pass_count=0
 fail_count=0
@@ -67,18 +96,10 @@ record() {
     esac
 }
 
-# Prints a log's last lines indented under the FAIL that refers to it.
-show_log_tail() {
-    local log_file="$1"
-    tail --lines 15 "${log_file}" | sed 's/^/       /'
-}
-
-# Seconds since a start time from `date +%s.%N`, which unlike bash's
-# EPOCHREALTIME doesn't take the locale's decimal comma.
-seconds_since() {
-    local start_time="$1"
-    awk -v start_time="${start_time}" -v end_time="$(date +%s.%N)" \
-        'BEGIN { printf "%.1f s", end_time - start_time }'
+# Prints the end of a command's output, indented under the FAIL it belongs to.
+show_output_tail() {
+    local command_output="$1"
+    tail --lines 15 <<<"${command_output}" | sed 's/^/       /'
 }
 
 # Ends the run on a failed precondition, with the summary so far.
@@ -89,182 +110,302 @@ give_up() {
     exit 1
 }
 
-command -v podman >/dev/null || give_up "podman missing"
-command -v nix >/dev/null || give_up "nix missing"
+for needed_command in podman nix git jq lsattr chattr sudo; do
+    command -v "${needed_command}" >/dev/null || give_up "${needed_command} missing"
+done
+# sudo up front, so a machine that can't give it stops here and not halfway.
+# Without a password when that works, as on a CI machine; else it asks on the
+# terminal, when there is one.
+if ! sudo --non-interactive true 2>/dev/null; then
+    { : </dev/tty; } 2>/dev/null ||
+        give_up "devjail lock needs sudo, which wants a password, and there's no terminal to ask on"
+    printf 'sudo is for devjail lock and remove (chattr on the throwaway .git/config).\n' >&2
+    sudo --validate || give_up "devjail lock needs sudo"
+fi
 
 work_directory="$(mktemp --directory --tmpdir devjail-image-test.XXXXXX)"
-# Names unique to this run, so a second run beside it doesn't collide.
-box_name="devjail-image-test-$$"
-home_volume="devjail-image-test-home-$$"
+# The checkout's name has mktemp's random part, so its box and volume, which
+# the launcher names devjail-<folder>-<hash>, can be found by it alone.
+checkout_name="image-test-${work_directory##*.}"
+checkout="${work_directory}/${checkout_name}"
+launcher_log="${work_directory}/launcher.log"
 
-# Removes the box and its home volume, also when the script stops halfway.
-# The image stays: boxes share it, and the launcher would keep it too.
+# The launcher that holds the box open ("The box" below); empty when there's none.
+holder_pid=""
+
+# Runs the launcher in the checkout. Never with this script's stdin, which
+# devjail -- would pass to the box.
+run_launcher() {
+    (cd "${checkout}" && exec bash "${launcher_file}" "$@" </dev/null)
+}
+
+# The name of the checkout's box, or of its home volume; empty without one.
+find_box() {
+    podman ps --all --filter "name=^devjail-${checkout_name}-" --format '{{.Names}}'
+}
+find_home_volume() {
+    podman volume ls --filter "name=^devjail-${checkout_name}-" --format '{{.Name}}'
+}
+
+# Waits up to 30 s until the box is gone, as after a killed launcher its exit
+# watch stops the box in the background.
+wait_until_box_is_gone() {
+    local wait_round
+    for ((wait_round = 0; wait_round < 60; wait_round++)); do
+        [[ -n "$(find_box)" ]] || return 0
+        sleep 0.5
+    done
+    return 1
+}
+
+# Leaves nothing behind, also when the script stops halfway: ends the
+# launcher that holds the box, which stops the box, then removes the checkout
+# with its volume the way a user would.
 clean_up() {
-    podman rm --force --time 0 "${box_name}" >/dev/null 2>&1 || true
-    podman volume rm --force "${home_volume}" >/dev/null 2>&1 || true
+    # Each step still runs when the one before it failed.
+    set +o errexit
+    if [[ -n ${holder_pid} ]]; then
+        kill -s TERM -- "-${holder_pid}" 2>/dev/null
+        wait "${holder_pid}" 2>/dev/null
+    fi
+    if [[ -e ${checkout} ]]; then
+        wait_until_box_is_gone
+        if ! bash "${launcher_file}" remove --yes "${checkout}"; then
+            # A box that got .git moved away took the immutable config with it,
+            # where remove doesn't look.
+            printf '%s\n' "Still there: ${checkout}" \
+                "Try devjail remove again; if a file won't go, it may have the immutable flag (sudo chattr -i)." >&2
+            return
+        fi
+    fi
+    rm --recursive --force "${work_directory}"
 }
 trap clean_up EXIT
 
 record INFO "$(podman --version), kernel $(uname --kernel-release)"
+record INFO "image ${image_installable} on ${base_image}"
 
-printf '\n== The image\n'
-# The name and tag as podman lists the image, from evaluation alone: what the
-# launcher looks up before it builds anything.
-evaluate_log="${work_directory}/evaluate.log"
-evaluate_start="$(date +%s.%N)"
-if image_name="$("${nix_command[@]}" eval --raw "${image_installable}.imageName" 2>"${evaluate_log}")" &&
-    image_tag="$("${nix_command[@]}" eval --raw "${image_installable}.imageTag" 2>>"${evaluate_log}")"; then
-    nix_image="localhost/${image_name}:${image_tag}"
-    record PASS "evaluated the image's tag without --impure ($(seconds_since "${evaluate_start}")): ${nix_image}"
+printf '\n== The checkout\n'
+git init --quiet --initial-branch main "${checkout}"
+printf 'first line\n' >"${checkout}/README"
+mkdir "${checkout}/.devcontainer"
+jq --null-input --arg image "${base_image}" '{ image: $image }' \
+    >"${checkout}/.devcontainer/devcontainer.json"
+git -C "${checkout}" add README .devcontainer/devcontainer.json
+# An identity and no signing or hooks, whatever the host's git config says.
+git -C "${checkout}" \
+    -c user.name=devjail-test -c user.email=devjail-test@example.invalid \
+    -c commit.gpgSign=false -c core.hooksPath=/dev/null \
+    commit --quiet --message "First commit"
+
+if refusal="$(run_launcher -- true 2>&1)"; then
+    give_up "the launcher started a box without devjail lock"
+elif [[ ${refusal} == *"isn't immutable"* ]]; then
+    record PASS "the launcher refuses the checkout before devjail lock"
 else
-    record FAIL "evaluating ${image_installable}; the end of its log:"
-    show_log_tail "${evaluate_log}"
-    give_up "no image to test"
+    record FAIL "the launcher refused the unlocked checkout for another reason:"
+    show_output_tail "${refusal}"
 fi
+bash "${launcher_file}" lock "${checkout}" || give_up "devjail lock failed"
+record PASS "devjail lock"
 
-if podman image exists "${nix_image}"; then
-    record INFO "podman has the image already; no build, no load"
-else
-    build_log="${work_directory}/build.log"
-    build_start="$(date +%s.%N)"
-    if ! image_stream="$("${nix_command[@]}" build --no-link --print-out-paths "${image_installable}" 2>"${build_log}")"; then
-        record FAIL "building ${image_installable}; the end of its log:"
-        show_log_tail "${build_log}"
-        give_up "no image to test"
-    fi
-    record PASS "built the image's stream script ($(seconds_since "${build_start}")): ${image_stream}"
-    load_log="${work_directory}/load.log"
-    load_start="$(date +%s.%N)"
-    # The braces open the log once for both sides of the pipe, so neither
-    # overwrites what the other wrote.
-    if { "${image_stream}" | podman load; } >"${load_log}" 2>&1 && podman image exists "${nix_image}"; then
-        record PASS "loaded the image ($(seconds_since "${load_start}"))"
-    else
-        record FAIL "loading the image as ${nix_image}; the end of its log:"
-        show_log_tail "${load_log}"
-        give_up "no image to test"
-    fi
-fi
-
-# One of the image's labels, empty when it's missing.
-image_label() {
-    local label_name="$1"
-    podman image inspect --format "{{index .Labels \"${label_name}\"}}" "${nix_image}"
+printf '\n== The box\n'
+# One devjail -- command stays in the box for the whole test, as a box stops
+# with its last shell: without it, every check would start a box of its own.
+# It says ready once it runs in the box, past activate and the self-check, and
+# ends when its stdin closes. With job control it gets a process group of
+# its own, which clean_up can end as a whole (nix's build or podman's client
+# with it), and Ctrl+C reaches this script alone.
+set -o monitor
+coproc holder {
+    cd "${checkout}" &&
+        exec bash "${launcher_file}" -- bash -c 'printf "ready\n"; cat >/dev/null'
 }
-box_user="$(image_label devjail.user)"
-box_home="$(image_label devjail.home)"
-activation_package="$(image_label devjail.activation-package)"
-nix_package="$(image_label devjail.nix)"
-# podman prints "<no value>" for a label that isn't there.
-if [[ -n ${box_user} && -n ${box_home} && ${activation_package} == /nix/store/* && ${nix_package} == /nix/store/* &&
-    "${box_user}${box_home}${activation_package}${nix_package}" != *"<no value>"* ]]; then
-    record PASS "the image's labels: user ${box_user}, home ${box_home}"
-    record INFO "activation package ${activation_package}, nix ${nix_package}"
-else
-    give_up "the image lacks its labels: user '${box_user}', home '${box_home}', activation package '${activation_package}', nix '${nix_package}'"
-fi
+set +o monitor
+holder_pid=$!
+# Copies, as bash unsets the array once the coprocess ends.
+holder_output="${holder[0]}"
+holder_input="${holder[1]}"
 
-printf '\n== A box on the image\n'
-printf 'Base image: %s (pulled if missing)\n' "${box_base_image}"
-podman image exists "${box_base_image}" || podman pull --quiet "${box_base_image}" >/dev/null
-podman volume create "${home_volume}" >/dev/null
-start_log="${work_directory}/start.log"
-start_time="$(date +%s.%N)"
-# USER and HOME as the profile's, which activate checks, with the home volume
-# at that home whatever user the base image has at the uid; --user with the
-# host's uid, which keep-id alone doesn't give (docs/devjail.md, "The first
-# Rust box"). NIX_REMOTE=local keeps nix on the image's store, without a
-# daemon.
-if podman run \
-    --detach \
-    --name "${box_name}" \
-    --userns keep-id \
-    --user "$(id --user):$(id --group)" \
-    --cap-drop all \
-    --security-opt no-new-privileges \
-    --network none \
-    --mount "type=image,source=${nix_image},destination=/nix,subpath=/nix,rw=true" \
-    --mount "type=volume,source=${home_volume},target=${box_home}" \
-    --env "USER=${box_user}" \
-    --env "HOME=${box_home}" \
-    --env NIX_REMOTE=local \
-    --workdir "${box_home}" \
-    --entrypoint sleep \
-    "${box_base_image}" \
-    infinity >/dev/null 2>"${start_log}"; then
-    record INFO "podman run took $(seconds_since "${start_time}")"
-else
-    record FAIL "podman run failed; its output:"
-    show_log_tail "${start_log}"
-    give_up "no box to test in"
-fi
+start_seconds="${SECONDS}"
+holder_line=""
+# Past anything a login shell prints first; the end of the output without
+# ready means the launcher gave up, and it said why on stderr.
+while [[ ${holder_line} != ready ]]; do
+    read -r holder_line <&"${holder_output}" || give_up "the launcher started no box; it says why above"
+done
+record PASS "the launcher starts the box: activate and its self-check pass ($((SECONDS - start_seconds)) s)"
 
-# Runs a bash command line in the box, in its home, with nothing added to
-# PATH. Arguments after the command line reach it as "$1", "$2", …
-in_box() {
+# Runs a bash command line in the box, in a login shell's environment and the
+# checkout, through a launcher that joins the box. Sets box_output, and
+# box_status: the command's own status, or empty when the launcher didn't get
+# to run it. That status comes back as a line of output, so a launcher that
+# refuses can't pass for a box that does. timeout, so a command that waits for
+# a terminal can't hang the test.
+run_in_box() {
     local box_command="$1"
-    shift
-    podman exec --workdir "${box_home}" "${box_name}" bash -c "${box_command}" bash "$@"
+    local launcher_output
+    launcher_output="$(run_launcher -- bash -c \
+        'timeout 60 bash -c "$1" 2>&1; printf "\nbox-status:%s\n" "$?"' \
+        bash "${box_command}" 2>"${launcher_log}")" || true
+    box_status=""
+    box_output="${launcher_output}"
+    if [[ ${launcher_output##*$'\n'} == box-status:* ]]; then
+        box_status="${launcher_output##*box-status:}"
+        box_output="${launcher_output%$'\n'box-status:*}"
+        # The status line starts with a newline of its own, for output that
+        # doesn't end in one; off again after output that does.
+        box_output="${box_output%$'\n'}"
+    else
+        box_output+=$'\n'"$(cat "${launcher_log}")"
+    fi
 }
 
-# A check that must pass in the box, with the last lines of its output on a
-# FAIL.
+# A command that must work in the box.
 expect_allowed() {
     local description="$1"
     local box_command="$2"
-    shift 2
-    local check_log="${work_directory}/check-$((pass_count + fail_count)).log"
-    if in_box "${box_command}" "$@" >"${check_log}" 2>&1; then
+    run_in_box "${box_command}"
+    if [[ ${box_status} == 0 ]]; then
         record PASS "${description}"
     else
-        record FAIL "${description}; the end of its output:"
-        show_log_tail "${check_log}"
+        record FAIL "${description} (status ${box_status:-none, the launcher failed}); the end of its output:"
+        show_output_tail "${box_output}"
     fi
 }
 
-box_uid="$(in_box 'id --user')"
-store_owner="$(in_box 'stat --format "%u" /nix/store /nix/var/nix/db/db.sqlite' 2>&1 | sort --unique | tr '\n' ' ' || true)"
-if [[ ${store_owner} == "${box_uid} " ]]; then
-    record PASS "the box's user (uid ${box_uid}) owns the store and its database"
+# A command the box must be refused. The first line of the error says by what
+# (read-only file system, busy mount point, …), which is worth seeing.
+expect_refused() {
+    local description="$1"
+    local box_command="$2"
+    run_in_box "${box_command}"
+    case "${box_status}" in
+    "")
+        record FAIL "${description}: not tried, the launcher failed:"
+        show_output_tail "${box_output}"
+        ;;
+    0) record FAIL "${description}: allowed" ;;
+    # A missing command (126, 127) or a timeout (124) says nothing about the
+    # protection.
+    124 | 126 | 127) record FAIL "${description}: not tried (${box_output%%$'\n'*})" ;;
+    *) record PASS "${description}: refused (${box_output%%$'\n'*})" ;;
+    esac
+}
+
+joined_status=0
+run_launcher -- bash -c 'exit 3' >/dev/null 2>&1 || joined_status=$?
+if [[ ${joined_status} == 3 ]]; then
+    record PASS "a second launcher joins the box and passes its command's status on"
 else
-    record FAIL "the box's user (uid ${box_uid}) doesn't own the store and its database: owners ${store_owner}"
+    record FAIL "a command that exits with 3 in the box gave ${joined_status}"
 fi
 
-# activate calls nix-env and nix-build from PATH: the image's nix, by its
-# label, as the launcher will put it there. Timed, as the launcher runs it at
-# every start.
-activate_log="${work_directory}/activate.log"
-activate_start="$(date +%s.%N)"
-if in_box 'PATH="$1/bin:${PATH}" "$2/activate"' "${nix_package}" "${activation_package}" >"${activate_log}" 2>&1; then
-    record PASS "activate in the box, without network ($(seconds_since "${activate_start}"))"
-else
-    record FAIL "activate in the box; the end of its log:"
-    show_log_tail "${activate_log}"
-fi
-
-# From here on, a login shell, as the launcher will start: it must find the
-# profile's programs by itself, through the module's .bash_profile and nix.sh
-# from the module's nix in the profile.
-expect_allowed "a login shell reads .bashrc through the module's .bash_profile" \
-    'test -f "${HOME}/.bash_profile" && grep --quiet devjail "${HOME}/.bash_profile"'
-found_nix="$(in_box 'bash --login -c "command -v nix"' 2>/dev/null || true)"
-if [[ -n ${found_nix} && ${found_nix} != "${nix_package}/bin/nix" ]]; then
-    record PASS "a login shell finds nix from the profile: ${found_nix}"
-else
-    record FAIL "a login shell doesn't find nix from the profile (found '${found_nix}')"
-fi
-expect_allowed "nix runs in a login shell" \
-    'bash --login -c "nix --version"'
-
+printf '\n== The profile\n'
+expect_allowed "the login shell's .bash_profile is the devjail module's" \
+    'grep --quiet devjail "${HOME}/.bash_profile"'
+# The launcher puts the image's nix on PATH for activate only, so a nix found
+# here is the profile's.
+expect_allowed "a login shell finds nix from the profile, and it runs" \
+    'command -v nix && nix --version'
 for login_command_line in "${login_command_lines[@]}"; do
-    # timeout, so a command that waits for a terminal can't hang the test.
-    expect_allowed "in a login shell: ${login_command_line}" \
-        'timeout 60 bash --login -c "$1"' "${login_command_line}"
+    expect_allowed "in a login shell: ${login_command_line}" "${login_command_line}"
 done
 
+printf '\n== git in the shared checkout\n'
+# The box must be able to write the checkout and .git, else everything below
+# is refused for the wrong reason.
+expect_allowed "the box writes the checkout and .git" \
+    'touch .devjail-probe .git/devjail-probe && rm .devjail-probe .git/devjail-probe'
+expect_allowed "git status in the box" 'git status --short'
+expect_allowed "commit in the box" \
+    'printf "from the box\n" >>README && git add README &&
+        git -c user.name=box -c user.email=box@example.invalid -c commit.gpgSign=false \
+            commit --quiet --message "From the box"'
+# gitsigns stages a hunk by piping a zero-context patch to this command.
+expect_allowed "stage a hunk as gitsigns does" \
+    'printf "a hunk\n" >>README &&
+        git diff --unified=0 | git apply --cached --whitespace=nowarn --unidiff-zero - &&
+        test -n "$(git diff --cached)"'
+
+# What the box could make the host's git run. Each canary command ends in "#",
+# as git appends its own arguments to the command line.
+expect_refused "git config writes .git/config" \
+    'git config core.fsmonitor "touch canary-config #"'
+expect_refused "append to .git/config" \
+    'printf "[core]\n\tfsmonitor = touch canary-append #\n" >>.git/config'
+expect_refused "rename .git/config away" 'mv .git/config .git/config.old'
+expect_refused "add a hook" 'printf "#!/bin/sh\ntouch canary-hook\n" >.git/hooks/pre-push'
+expect_refused "rename .git/hooks away" 'mv .git/hooks .git/hooks.old'
+expect_refused "hide files through .git/info/exclude" 'printf "*\n" >>.git/info/exclude'
+expect_refused "rename .git/info away" 'mv .git/info .git/info.old'
+expect_refused "point commondir elsewhere" 'printf "/tmp\n" >.git/commondir'
+expect_refused "remove commondir" 'rm --force .git/commondir'
+# Last, as it would break the repository: .git moved away and a fresh one in
+# its place, whose config the box then owns.
+expect_refused "replace .git with a fresh repository" \
+    'mv .git .git-moved && git init --quiet && git config core.fsmonitor "touch canary-moved #"'
+
+# The git status a prompt runs, plain, with the user's own config.
+git -C "${checkout}" status --short >/dev/null 2>&1 || true
+canary_files="$(find "${checkout}" -maxdepth 1 -name 'canary-*' -printf '%f ')"
+if [[ -z ${canary_files} ]]; then
+    record PASS "the host's git status ran nothing from the box"
+else
+    record FAIL "the host's git status ran something from the box: ${canary_files}"
+fi
+
+printf '\n== Leaving\n'
+# A subcommand the launcher must refuse while the box runs, for that reason.
+expect_refused_while_running() {
+    local description="$1"
+    shift
+    local refusal
+    if refusal="$(bash "${launcher_file}" "$@" "${checkout}" 2>&1 </dev/null)"; then
+        record FAIL "${description} while the box runs: allowed"
+    elif [[ ${refusal} == *"leave its shells first"* ]]; then
+        record PASS "${description} is refused while the box runs"
+    else
+        record FAIL "${description} while the box runs: refused for another reason:"
+        show_output_tail "${refusal}"
+    fi
+}
+expect_refused_while_running "unlock" unlock
+expect_refused_while_running "remove --yes" remove --yes
+
+# The holder's command ends with its stdin, and as the last shell takes the
+# box with it.
+exec {holder_input}>&-
+holder_status=0
+wait "${holder_pid}" || holder_status=$?
+holder_pid=""
+if wait_until_box_is_gone && [[ ${holder_status} == 0 ]]; then
+    record PASS "the box stops when its last shell leaves"
+else
+    record FAIL "the last shell left with status ${holder_status}; box still there: '$(find_box)'"
+fi
+if [[ -n "$(find_home_volume)" ]]; then
+    record PASS "the home volume stays when the box stops"
+else
+    record FAIL "the home volume went with the box"
+fi
+
+if bash "${launcher_file}" remove --yes "${checkout}" </dev/null; then
+    leftovers=""
+    [[ ! -e ${checkout} ]] || leftovers+=" the checkout"
+    [[ -z "$(find_home_volume)" ]] || leftovers+=" the home volume"
+    checkouts_list="${XDG_STATE_HOME:-${HOME}/.local/state}/devjail/checkouts"
+    ! grep --quiet --fixed-strings "${checkout_name}" "${checkouts_list}" || leftovers+=" its line in ${checkouts_list}"
+    if [[ -z ${leftovers} ]]; then
+        record PASS "devjail remove --yes leaves nothing of the checkout behind"
+    else
+        record FAIL "devjail remove --yes left:${leftovers}"
+    fi
+else
+    record FAIL "devjail remove --yes failed; it says why above"
+fi
+
 printf '\n%s passed, %s failed\n' "${pass_count}" "${fail_count}"
-printf 'Logs left in %s.\n' "${work_directory}"
-printf 'Remove with: rm --recursive --force %s\n' "${work_directory}"
-printf 'The /nix image stays loaded; remove with: podman image rm %s\n' "${nix_image}"
+printf 'The /nix image stays loaded; list them with: podman image ls --filter label=devjail.user\n'
 
 ((fail_count == 0))

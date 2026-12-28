@@ -41,6 +41,7 @@ Called "the devbox" until 2026-12-19, as older commits name it.
 | Topic       | Decision                                                                                                              |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- |
 | Build       | Our own thin launcher; no existing project covers the goals ([survey](#existing-projects)).                           |
+| Language    | Python, standard library only; still bash, the port comes before the proxy ([why](../docs/devjail.md#plan), 4.8).     |
 | Boundary    | A container on rootless podman, not a VM ([why](#container-or-vm)).                                                   |
 | Who's in it | nvim, my shell and the agent together, in one container.                                                              |
 | Front end   | agentic.nvim, driving Claude Code (`claude-agent-acp`) and Copilot CLI (`copilot --acp`) over ACP.                    |
@@ -632,10 +633,11 @@ git status, commits and staging a hunk as gitsigns does all work:
     fails on it too (seen 2026-12-20): `devjail remove <folder>` shows what
     would be lost (changes not committed, commits on no remote, the home
     volume), asks, then takes the flag off and removes the box's home volume,
-    the folder, and its line in the checkouts list. It takes a half-removed
-    checkout as well, and never the current folder by default. Tried with
-    stand-ins for `sudo`, `chattr`, `lsattr` and `podman`, and for real
-    (2026-12-23).
+    the folder, and its line in the checkouts list. `--yes` skips the question
+    only, for a script (2026-12-28). It takes a half-removed checkout as well,
+    and never the current folder by default. Tried with stand-ins for `sudo`,
+    `chattr`, `lsattr` and `podman`, and for real (2026-12-23, `--yes`
+    2026-12-28).
 - **No upstreams** (to see how it feels), as they're the config writes of daily
   work: the first push of a new branch, a branch checked out from the remote.
   `devjail push` pushes the commit to `refs/heads/<branch>` by name, which
@@ -1101,33 +1103,32 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     nix's sandbox (2026-12-22); run by hand with
     `devjail/tests/host-shell-test.sh`.
   - `devjail/tests/image-test.sh <image installable> [command line…]` on the
-    host does with an image what the launcher will: evaluates its tag without
-    `--impure`, builds and loads it when podman lacks it, reads its labels,
-    and starts a box on it with the launcher's arguments so far. In the box it
-    checks that the box owns its store, that `activate` runs offline, that a
-    login shell finds the profile's nix, and runs each command line in such a
-    shell. It removes the box and its home volume, and keeps the image. In
-    step 4.4 it should start the box through the launcher, not through a copy
-    of its `podman run` arguments, so the two can't drift apart; the checks of
-    `try-git-mounts.sh` join it then.
-  - Wished (2026-12-20): a test of the launcher itself on the host, on a
-    throwaway checkout, which `image-test.sh` grows into or sits beside. It
-    runs its checks in the box with `devjail -- <command>` (built 2026-12-24),
-    and needs a `devjail lock` of its
-    checkout, which asks for sudo, as the test can't be root itself; at the
-    end, `devjail remove`, which needs an answer from the terminal. What it
-    should check:
-    - The refusals, before any box: no immutable flag, `core.hooksPath` into
-      the project, a worktree's `.git` file, the home directory, a path in
-      `refusePaths`, a `devcontainer.json` with comments.
-    - The subcommands: `unlock` refused while the box runs, no start after
-      `unlock` until `lock`, `remove` refused while the box runs and gone
-      without a trace after (folder, volume, list entry). Their flow without
-      root or podman could be a flake check with stand-ins for `sudo`,
-      `chattr`, `lsattr` and `podman`, as tried by hand on 2026-12-20.
-    - The self-check passes, and each protection holds from inside: writing
-      `.git/config`, `hooks/`, `info/` and `commondir` fails, renaming
-      `.git` fails (the checks of `try-git-mounts.sh`).
+    host tests an image in a real box, started by the launcher beside it
+    (2026-12-28; before that with a copy of its `podman run` arguments). In a
+    throwaway checkout: the launcher refuses it before `devjail lock` and starts
+    a box after; a login shell finds the profile's nix and runs each command
+    line; git works in the box, and the checks of `try-git-mounts.sh` for the
+    mounts we chose hold; `unlock` and `remove` are refused while the box runs;
+    the box stops with its last shell and keeps its home volume; `devjail remove
+    --yes` leaves nothing. One `devjail --` command holds the box open
+    meanwhile, as each check would otherwise start a box of its own. The
+    command's status comes back as a line of output, so a launcher that fails
+    can't pass for a box that refuses. It needs no answers, only sudo for `lock`
+    and `remove`: a password on the terminal, or none, as on a CI machine. Tried
+    with stand-ins for `podman`, `nix`, `sudo` and `chattr` (2026-12-28): all
+    checks pass, missing protections fail, and a failure or Ctrl+C at any point
+    cleans up. _Tested_ on the host the same day: all passed. That `activate`
+    runs without network isn't checked any more, as the launcher's boxes have
+    one until the proxy (step 6).
+  - Wished (2026-12-20): more of the launcher in that test, or in one beside
+    it. What it should still check:
+    - The other refusals, before any box: `core.hooksPath` into the project,
+      a worktree's `.git` file, the home directory, a path in `refusePaths`,
+      a `devcontainer.json` with comments.
+    - The subcommands: no start after `unlock` until `lock`. Their flow
+      without root or podman could be a flake check with stand-ins for `sudo`,
+      `chattr`, `lsattr` and `podman`, as tried by hand on 2026-12-20 and
+      2026-12-28.
     - The canary through a box: the box plants a nested `.git` and a bare
       layout with a canary as `core.fsmonitor`; on the host, a bash with the
       guard in each folder leaves it quiet, and the launcher warns about both
@@ -1136,16 +1137,20 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     - The limits: `memory.max` in the box is what the settings give,
       `memory.swap.max` is 0, `pids.max` is 2048; `/etc/hosts` lacks the
       host's name.
-    - Join and stop: a second launcher joins the running box, the box stops
-      when the last shell leaves, the home volume stays, `/nix` additions
-      don't.
+    - `/nix` additions don't outlive the box.
+    - A command without a terminal, ended by Ctrl+C beside another shell,
+      doesn't run on in the box (as its only shell, _tested_ 2026-12-28).
     - The network, until the proxy: what's reachable is reported (`INFO`),
       not failed: the host's loopback refused, the LAN and the host's other
       addresses open. With the proxy (step 6) those become checks.
-  - CI waits until the module is published. A NixOS VM test with podman in
-    it would run boxes under `nix flake check` too, but needs KVM and a base
-    image from dockerTools; worth it once the launcher's checks guard
-    something.
+  - CI waits until the module is published; `image-test.sh` can run there as
+    it is (2026-12-28). It needs a VM rather than a container (`chattr +i` is
+    root's, on a file system that takes the flag), sudo without a password,
+    rootless podman new enough to mount a `subpath` of an image, nix, network,
+    and memory for the launcher's 6 GiB reserve plus a box. A NixOS VM test
+    with podman in it would run boxes under `nix flake check` too, but needs
+    KVM and a base image from dockerTools; worth it once the launcher's checks
+    guard something.
 - **Rules for the code in it:** nothing from the rest of nixfiles: no
   `lib/common.sh`, no `link`, no profile names, user names or paths of ours.
   What differs per user comes in as arguments, options or the settings in

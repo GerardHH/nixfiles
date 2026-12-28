@@ -72,7 +72,7 @@ Delete an item when it's done; git history keeps it.
 
 ## Now
 
-### 2026-12-24 · devjail
+### 2026-12-28 · devjail
 
 Was "the devbox" until 2026-12-19. A container per project for the agent and me:
 goals, decisions, open questions, experiments and how it works in
@@ -97,14 +97,12 @@ each; start a session at the first one not done. 4.1, the name, is done:
 `devjail` (decided 2026-12-19). 4.2, the module's skeleton and the `/nix` image
 as a flake output, is done (2026-12-19; its test:
 `devjail/tests/image-test.sh`). 4.3, the `devjail-rust` profile, is done
-(2026-12-20). 4.4, the launcher, is built and in daily use on tsk (2026-12-23);
-left, a session each and in this order (decided 2026-12-23), after
-`devjail -- <command>` and the stop when a box's pane is closed (both done and
-tested on the host 2026-12-24; the stop runs from a watcher, as the host's bash
-sends a second SIGHUP that kills the launcher in its trap): `image-test.sh`
-through the launcher, its checks run as `devjail --` commands
-(`docs/devjail.md`, step 4.4, with what each needs). Wished with it: a tmux key
-for `devjail -- nvim`. 4.5, the fixes from the agent's review inside the box, is
+(2026-12-20). 4.4, the launcher, is done and in daily use on tsk (2026-12-23);
+`devjail -- <command>` and the stop when a box's pane is closed are done and
+tested on the host (2026-12-24; the stop runs from a watcher, as the host's bash
+sends a second SIGHUP that kills the launcher in its trap), and so is
+`image-test.sh` through the launcher (2026-12-28). Wished: a tmux key for
+`devjail -- nvim`. 4.5, the fixes from the agent's review inside the box, is
 done with its decisions (2026-12-23): no tripwire, the rest accepted or put off
 to the proxy and seccomp. 4.6, the Rust project (`tsk`), and 4.7, a first real
 session, are done (2026-12-23): days of work in the box. Built (2026-12-22): the
@@ -124,10 +122,13 @@ and `o` off. Proposed there too: an inventory of the checkout's other
 repositories, for real submodules ("git in a shared checkout"; open: refuse or
 warn at a start).
 
-Next the proxy (step 6; Squid, not one we write), then seccomp (step 5), then
-the nixfiles box (step 7), in that order (decided 2026-12-23). One machine, on
-the `lely` profile, whose switch is impure, so the nixfiles box waits for the
-proxy; what it needs is listed under step 7 in `docs/devjail.md`.
+Next the launcher's port from bash to Python (step 4.8 in `docs/devjail.md`,
+with its order and what "done" means; decided 2026-12-28). It begins with
+widening `image-test.sh` while the launcher is still bash. Then the proxy (step
+6; Squid, not one we write), then seccomp (step 5), then the nixfiles box (step
+7), in that order (decided 2026-12-23). One machine, on the `lely` profile,
+whose switch is impure, so the nixfiles box waits for the proxy; what it needs
+is listed under step 7 in `docs/devjail.md`.
 
 ## Next
 
