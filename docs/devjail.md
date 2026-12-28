@@ -7,11 +7,12 @@ works, with its decisions, open questions and experiments, is in
 
 Status (2026-12-28): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
-to 4.7 done, and 4.4 too. Next the launcher's port from bash to Python (4.8).
-Then the proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7).
-"Planned" below means just that. As parts get built, their section turns into
-how it works. Every claim marked _tested_ was tried, the rest comes from
-documentation or source code, and _to try_ means neither.
+to 4.7 done, and 4.4 too. The launcher's port from bash to Python (4.8) has
+begun: its tests are widened, next the port itself. Then the proxy (step 6),
+before seccomp (step 5) and the nixfiles box (step 7). "Planned" below means
+just that. As parts get built, their section turns into how it works. Every
+claim marked _tested_ was tried, the rest comes from documentation or source
+code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -146,9 +147,10 @@ already.
          - Ctrl+C on a command without a terminal, _tested_ on the host
            (2026-12-28): during `devjail -- sleep 300 | cat`, the box's only
            shell, the launcher got control back and stopped the box itself, so
-           `exit-watch.log` has no entry. Not tried: the same beside another
-           shell, where the box stays and the command could run on in it. That
-           goes into `image-test.sh` with the port (4.8).
+           `exit-watch.log` has no entry. Beside another shell, where the box
+           stays, the launcher ends the command in it: _tested_ on the host by
+           `image-test.sh` (2026-12-28), and in `launcher-test.sh` with a
+           stand-in podman.
          - Its uses: `image-test.sh` through the launcher (3 below), the
            launcher's test on the host ("Tests" in
            [The module](../devjail/README.md#the-module)), the pane-close test
@@ -354,21 +356,39 @@ already.
         (`start_new_session`), which a closed pane's signals don't reach.
         Standard library only.
       - **In this order,** each a session or less:
-        1. Widen the net while the launcher is still bash: the checks still
-           wished for in "Tests" in
-           [The module](../devjail/README.md#the-module), the refusals and the
-           limits first. The suites take the launcher to test as an argument
-           instead of running `bash launcher.sh`, so the same checks run
-           against both.
+        1. Widen the net while the launcher is still bash. Done (2026-12-28):
+           `tests/launcher-test.sh`, the whole launcher with stand-ins for
+           podman and the rest, and more in `image-test.sh`; what they check is
+           in "Tests" in [The module](../devjail/README.md#the-module). The
+           suites take the launcher to test as an argument, so the same checks
+           run against both. _Tested_ on the host the same day, all passed. Both
+           again after each part of the port, as nix's builds and podman don't
+           run in Claude's sandbox:
+
+           ```bash
+           nix flake check
+           devjail/tests/image-test.sh .#nix-image-devjail-rust
+           ```
+
         2. Port beside `launcher.sh`, a module per section of it: the
            settings, the project and git checks with `lock`, `unlock`,
            `remove` and `init`; then the start, the join and the exit watch;
-           then `push` and `popup`. `push-test.sh` and `image-test.sh` work
-           from the outside and stay; `exit-test.sh` and the scan's part of
-           `host-shell-test.sh` become unit tests.
+           then `push` and `popup`. `launcher-test.sh`, `push-test.sh`,
+           `host-shell-test.sh` and `image-test.sh` work from the outside and
+           stay; `exit-test.sh` becomes unit tests, or goes where
+           `launcher-test.sh` has the same case.
         3. Swap it in `launcher.nix`, with a linter and a type checker at the
            build, as shellcheck is now. Switch, use it for some days, then
            delete `launcher.sh`.
+        4. Then fix the gap `launcher-test.sh` found (decided 2026-12-28): a
+           command that ignores SIGHUP, left behind by a closed pane or a
+           Ctrl+C beside another shell, runs on in the box until the last
+           shell there leaves ("On every way out" in
+           [The launcher](../devjail/README.md#the-launcher)). With a check in
+           `launcher-test.sh`, whose comment on it then goes.
+           With it (decided 2026-12-28): a launcher never stops, or joins, a
+           box another one is still setting up (the second gap there), e.g. by
+           a lock per box that the setup and the last one out both take.
       - **Done when** every suite passes against the port, `image-test.sh` on
         the host too; the pane-close test of 4.4.2 passes by hand again; the
         Rust project's box starts with the home volume it had; and

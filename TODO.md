@@ -123,12 +123,14 @@ repositories, for real submodules ("git in a shared checkout"; open: refuse or
 warn at a start).
 
 Next the launcher's port from bash to Python (step 4.8 in `docs/devjail.md`,
-with its order and what "done" means; decided 2026-12-28). It begins with
-widening `image-test.sh` while the launcher is still bash. Then the proxy (step
-6; Squid, not one we write), then seccomp (step 5), then the nixfiles box (step
-7), in that order (decided 2026-12-23). One machine, on the `lely` profile,
-whose switch is impure, so the nixfiles box waits for the proxy; what it needs
-is listed under step 7 in `docs/devjail.md`.
+with its order and what "done" means; decided 2026-12-28). Its first part, a
+wider net of tests while the launcher is still bash, is done and passes on the
+host (2026-12-28). Next the port itself, beside `launcher.sh`, settings and git
+checks first; after it, two gaps the tests found (part 4 there). Then the proxy
+(step 6; Squid, not one we write), then seccomp (step 5), then the nixfiles box
+(step 7), in that order (decided 2026-12-23). One machine, on the `lely`
+profile, whose switch is impure, so the nixfiles box waits for the proxy; what
+it needs is listed under step 7 in `docs/devjail.md`.
 
 ## Next
 

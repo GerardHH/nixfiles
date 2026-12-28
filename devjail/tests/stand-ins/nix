@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#
+# Stand-in for nix in launcher-test.sh: knows one image installable, evaluates
+# its name and tag, and "builds" its stream script.
+#
+# Environment:
+#   STAND_IN_STATE - the stand-ins' folder (stand-ins/podman), of which:
+#     image-stream - the script build gives, which prints the image.
+set -o errexit -o nounset -o pipefail
+
+printf 'nix %s\n' "$*" >>"${STAND_IN_STATE:?}/calls.log"
+case "$*" in
+*" eval --raw flake#image.imageName") printf 'devjail-nix' ;;
+*" eval --raw flake#image.imageTag") printf 'tag' ;;
+*" build --no-link --print-out-paths flake#image") printf '%s\n' "${STAND_IN_STATE}/image-stream" ;;
+*)
+    printf 'stand-in nix: no such installable: %s\n' "$*" >&2
+    exit 1
+    ;;
+esac

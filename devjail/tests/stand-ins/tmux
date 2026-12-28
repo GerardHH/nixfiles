@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+#
+# Stand-in for the host's tmux in launcher-test.sh: keeps one pane's
+# @devjail_checkout, and runs a popup's command right here.
+#
+# Environment:
+#   STAND_IN_STATE - the stand-ins' folder (stand-ins/podman), of which:
+#     pane-mark - the pane's @devjail_checkout.
+set -o errexit -o nounset -o pipefail
+
+printf 'tmux %s\n' "$*" >>"${STAND_IN_STATE:?}/calls.log"
+pane_mark="${STAND_IN_STATE}/pane-mark"
+case "$*" in
+"set-option -p -t %7 @devjail_checkout "*) printf '%s\n' "$6" >"${pane_mark}" ;;
+"set-option -p -u -t %7 @devjail_checkout") rm --force "${pane_mark}" ;;
+"show-options -p -q -v -t %7 @devjail_checkout") cat "${pane_mark}" 2>/dev/null || true ;;
+"display-message "*) ;;
+"display-popup "*)
+    shift
+    while [[ $1 == -* ]]; do
+        # -E is the only option given without a value.
+        if [[ $1 == -E ]]; then shift; else shift 2; fi
+    done
+    exec "$@"
+    ;;
+*) exit 99 ;;
+esac

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+#
+# Stand-in for the profile's activate in launcher-test.sh, whose /nix image
+# names this folder as its activation package. Logs the first folder on PATH,
+# where the launcher puts the image's nix.
+#
+# Environment:
+#   STAND_IN_STATE - the stand-ins' folder (stand-ins/podman), of which:
+#     activate-fails - when it's there, activate fails.
+#     activate-waits - when it's there, activate takes 30 s, for a signal to
+#                      come in the middle.
+set -o errexit -o nounset -o pipefail
+
+printf 'activate with %s\n' "${PATH%%:*}" >>"${STAND_IN_STATE:?}/calls.log"
+if [[ -e ${STAND_IN_STATE}/activate-waits ]]; then
+    sleep 30
+fi
+if [[ -e ${STAND_IN_STATE}/activate-fails ]]; then
+    printf 'an existing file is in the way\n' >&2
+    exit 1
+fi

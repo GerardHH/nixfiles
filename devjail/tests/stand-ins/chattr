@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#
+# Stand-in for chattr +i and -i on one file in launcher-test.sh: keeps the flag
+# in a list, for the stand-in lsattr, and takes the write permission along, so
+# the "box" can't write the file either.
+#
+# Environment:
+#   STAND_IN_STATE - the stand-ins' folder (stand-ins/podman), of which:
+#     immutable-files - the files with the flag, one a line.
+set -o errexit -o nounset -o pipefail
+
+immutable_files="${STAND_IN_STATE:?}/immutable-files"
+file_path="$2"
+other_files="$(grep --invert-match --fixed-strings --line-regexp -- "${file_path}" "${immutable_files}" || true)"
+case "$1" in
++i)
+    printf '%s\n' "${other_files}" "${file_path}" >"${immutable_files}"
+    chmod a-w "${file_path}"
+    ;;
+-i)
+    printf '%s\n' "${other_files}" >"${immutable_files}"
+    chmod u+w "${file_path}"
+    ;;
+*) exit 99 ;;
+esac

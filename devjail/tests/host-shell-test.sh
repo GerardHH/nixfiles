@@ -20,16 +20,15 @@
 #   shell that inherited them, and the guard adds itself once when sourced
 #   twice.
 # - The same in a real interactive bash, which runs PROMPT_COMMAND itself,
-#   with the guard from the guard file and from `launcher.sh init bash`.
-# - The launcher's warn_about_checkout finds both layouts and a .git file,
-#   not a lone HEAD, warns about skip-worktree and assume-unchanged marks, and
-#   stays quiet on a clean checkout.
+#   with the guard from the guard file and from `devjail init bash`.
+#
+# The launcher's scan for the same repositories is launcher-test.sh's.
 #
 # Usage:
-#   host-shell-test.sh [devjail folder]
+#   host-shell-test.sh [launcher]
 #
-#   The folder holds host-shell.bash and launcher.sh; by default the one
-#   above this script. Needs bash, git and coreutils, nothing else: no
+#   The launcher is an executable file; by default launcher.sh in the folder
+#   above this one, where host-shell.bash is too. Needs bash, git and coreutils, nothing else: no
 #   podman, no network, no root. Runs as devjail's flake check
 #   devjail-host-shell too (tests/checks.nix).
 #
@@ -51,9 +50,9 @@ if (($# > 1)); then
     sed --quiet '/^# Usage:/,/^# Environment:/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2
     exit 2
 fi
-devjail_folder="$(realpath "${1:-$(dirname "${BASH_SOURCE[0]}")/..}")"
+devjail_folder="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 guard_file="${devjail_folder}/host-shell.bash"
-launcher_file="${devjail_folder}/launcher.sh"
+launcher_file="$(realpath "${1:-${devjail_folder}/launcher.sh}")"
 
 pass_count=0
 fail_count=0
@@ -288,13 +287,13 @@ expect "an interactive bash's git status leaves the canary quiet" \
     test ! -s "${canary_log}"
 
 # As ~/.bashrc loads it: eval of what the launcher prints.
-init_output="$(bash "${launcher_file}" init bash)"
-expect "launcher.sh init bash prints the guard file" \
+init_output="$("${launcher_file}" init bash)"
+expect "devjail init bash prints the guard file" \
     test "${init_output}" = "$(cat "${guard_file}")"
-expect "launcher.sh init refuses another shell" \
-    bash -c '! bash "$1" init zsh >/dev/null 2>&1' bash "${launcher_file}"
+expect "devjail init refuses another shell" \
+    bash -c '! "$1" init zsh >/dev/null 2>&1' bash "${launcher_file}"
 init_rcfile="${scratch_directory}/init-bashrc"
-printf 'eval "$(bash %q init bash)"\n' "${launcher_file}" >"${init_rcfile}"
+printf 'eval "$(%q init bash)"\n' "${launcher_file}" >"${init_rcfile}"
 interactive_output="$(cd "${planted_submodule}" &&
     printf ': >"%s"; git --no-optional-locks status >/dev/null 2>&1; printf "pin=%%s\\n" "${GIT_DIR:-none}"\nexit\n' "${canary_log}" |
     bash --noprofile --rcfile "${init_rcfile}" -i 2>/dev/null)" || true
@@ -302,42 +301,6 @@ expect "an interactive bash with init bash pins at its first prompt" \
     grep --quiet --fixed-strings "pin=${submodule_checkout}/.git" <<<"${interactive_output}"
 expect "an interactive bash with init bash leaves the submodule's canary quiet" \
     test ! -s "${canary_log}"
-
-# --- The launcher's scan ------------------------------------------------------
-# warn_about_checkout, taken from the launcher as it is, with what it uses.
-
-scan_function="$(sed --quiet '/^warn_about_checkout() {/,/^}/p' "${launcher_file}")"
-expect "launcher.sh has warn_about_checkout" test -n "${scan_function}"
-say() { printf 'devjail: %s\n' "$1" >&2; }
-eval "${scan_function}"
-# Read by the function, which shellcheck can't see through eval.
-# shellcheck disable=SC2034
-project_root="${checkout}"
-# shellcheck disable=SC2034
-git_directory="${checkout}/.git"
-
-clean_checkout="${scratch_directory}/clean"
-git init --quiet "${clean_checkout}"
-printf 'x\n' >"${clean_checkout}/tracked"
-git -C "${clean_checkout}" add tracked
-expect "the scan says nothing about a clean checkout" \
-    test -z "$(project_root="${clean_checkout}" git_directory="${clean_checkout}/.git" warn_about_checkout 2>&1)"
-
-mkdir --parents "${checkout}/vendored" "${checkout}/lone-head"
-printf 'gitdir: ../.git/modules/vendored\n' >"${checkout}/vendored/.git"
-printf 'ref: refs/heads/main\n' >"${checkout}/lone-head/HEAD"
-printf 'x\n' >"${checkout}/hidden-change"
-printf 'y\n' >"${checkout}/assumed"
-git -C "${checkout}" add hidden-change assumed
-git -C "${checkout}" update-index --skip-worktree hidden-change
-git -C "${checkout}" update-index --assume-unchanged assumed
-scan_output="$(warn_about_checkout 2>&1)"
-for expected_line in "  ${nested_repository}/.git" "  ${bare_repository}" "  ${checkout}/vendored/.git" "  ${inner_checkout}/.git" "  S hidden-change" "  h assumed"; do
-    expect "the scan reports '${expected_line#  }'" \
-        grep --quiet --fixed-strings --line-regexp -- "${expected_line}" <<<"${scan_output}"
-done
-expect "the scan leaves a lone HEAD out" \
-    test "$(grep --count --fixed-strings 'lone-head' <<<"${scan_output}")" = 0
 
 printf '\n%d passed, %d failed\n' "${pass_count}" "${fail_count}"
 ((fail_count == 0))

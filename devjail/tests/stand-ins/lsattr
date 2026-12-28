@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#
+# Stand-in for lsattr on one file in launcher-test.sh, by the stand-in
+# chattr's list.
+#
+# Environment:
+#   STAND_IN_STATE - the stand-ins' folder (stand-ins/podman).
+set -o errexit -o nounset -o pipefail
+
+[[ -e $1 ]] || exit 1
+file_attributes="--------------e-------"
+if grep --quiet --fixed-strings --line-regexp -- "$1" "${STAND_IN_STATE:?}/immutable-files"; then
+    file_attributes="----i---------e-------"
+fi
+printf '%s %s\n' "${file_attributes}" "$1"

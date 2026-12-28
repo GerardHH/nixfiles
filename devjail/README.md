@@ -1095,13 +1095,30 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     guard and with the pin alone, and stays quiet with the guard, while a
     moved submodule commit still shows; the settings go after entries of my
     own, are taken off outside the checkout (also in a shell that inherited
-    them), and the guard adds itself once; `launcher.sh init bash` prints the
-    guard, and an interactive bash loading it that way pins too; the
-    launcher's `warn_about_checkout` (taken from `launcher.sh` as it is)
-    finds both layouts and a `.git` file, not a lone `HEAD`, reports index
-    marks, and stays quiet on a clean checkout. 52 checks, all passed outside
-    nix's sandbox (2026-12-22); run by hand with
-    `devjail/tests/host-shell-test.sh`.
+    them), and the guard adds itself once; `devjail init bash` prints the
+    guard, and an interactive bash loading it that way pins too. 43 checks,
+    all passed outside nix's sandbox (2026-12-28); run by hand with
+    `devjail/tests/host-shell-test.sh`. The launcher's scan, which it also
+    tested until then, moved to `launcher-test.sh`.
+    `devjail-launcher` (2026-12-28) runs `tests/launcher-test.sh`: the whole
+    launcher from the outside, by its command line, its messages and what it
+    asks of `podman`, `nix`, `sudo`, `chattr`, `lsattr` and `tmux`, which are
+    stand-ins (`tests/stand-ins/`). The stand-in podman runs the box's
+    commands for real, in sessions of their own but without walls, so shells,
+    signals and the exit watch are real too. It checks the refusals before
+    any box; `lock`, `unlock` and `remove`; the exact `podman run` arguments
+    and the box's name, also for a path with an `é`; the memory limit from
+    the settings; what `activate` and the self-check stop; a command's
+    arguments, input, output and status; joining, and the last one out; a
+    closed pane, a SIGKILL and a Ctrl+C, alone and beside another shell; the
+    scan; the pane's mark and the popup. 129 checks, all passed outside nix's
+    sandbox (2026-12-28), in about 20 s. Against 23 copies of the launcher
+    with one thing broken in each, it failed every time. It knows nothing of
+    how the launcher is written, so the port to Python takes the same test.
+  - The suites take the launcher to test as an argument, an executable file
+    (`image-test.sh` as `--launcher <file>`), by default `launcher.sh`
+    (2026-12-28). All but `exit-test.sh`, which cuts its section out of
+    `launcher.sh`.
   - `devjail/tests/image-test.sh <image installable> [command line…]` on the
     host tests an image in a real box, started by the launcher beside it
     (2026-12-28; before that with a copy of its `podman run` arguments). In a
@@ -1120,29 +1137,17 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     cleans up. _Tested_ on the host the same day: all passed. That `activate`
     runs without network isn't checked any more, as the launcher's boxes have
     one until the proxy (step 6).
-  - Wished (2026-12-20): more of the launcher in that test, or in one beside
-    it. What it should still check:
-    - The other refusals, before any box: `core.hooksPath` into the project,
-      a worktree's `.git` file, the home directory, a path in `refusePaths`,
-      a `devcontainer.json` with comments.
-    - The subcommands: no start after `unlock` until `lock`. Their flow
-      without root or podman could be a flake check with stand-ins for `sudo`,
-      `chattr`, `lsattr` and `podman`, as tried by hand on 2026-12-20 and
-      2026-12-28.
-    - The canary through a box: the box plants a nested `.git` and a bare
-      layout with a canary as `core.fsmonitor`; on the host, a bash with the
-      guard in each folder leaves it quiet, and the launcher warns about both
-      when the last shell leaves. A skip-worktree mark set in the box is
-      warned about too.
-    - The limits: `memory.max` in the box is what the settings give,
-      `memory.swap.max` is 0, `pids.max` is 2048; `/etc/hosts` lacks the
-      host's name.
-    - `/nix` additions don't outlive the box.
-    - A command without a terminal, ended by Ctrl+C beside another shell,
-      doesn't run on in the box (as its only shell, _tested_ 2026-12-28).
-    - The network, until the proxy: what's reachable is reported (`INFO`),
-      not failed: the host's loopback refused, the LAN and the host's other
-      addresses open. With the proxy (step 6) those become checks.
+  - Added to it (2026-12-28), what only a real box can show: repositories the
+    box plants leave a canary quiet in a host bash with the guard, and the
+    launcher warns about them and about a skip-worktree mark when the last shell
+    leaves; `memory.max`, `memory.swap.max` and `pids.max` are the limits podman
+    was given, and `/etc/hosts` doesn't name the host; Ctrl+C on a command
+    without a terminal, beside another shell, ends it in the box; a next box has
+    the home volume's files but not what the last one added to `/nix`. What the
+    box reaches on the network (a service on the host's loopback, the LAN's
+    gateway, the internet) is reported as `INFO`; with the proxy (step 6) those
+    become checks. _Tested_ on the host the same day, all passed: the host's
+    loopback refused, the gateway and the internet open.
   - CI waits until the module is published; `image-test.sh` can run there as
     it is (2026-12-28). It needs a VM rather than a container (`chattr +i` is
     root's, on a file system that takes the flag), sudo without a password,
@@ -1241,9 +1246,19 @@ yet is marked _not yet_ below.
    other devjail shell in the box, the stop; else the launcher's own shell,
    which conmon may keep running, gets SIGHUP then SIGKILL, found by its name in
    `argv[0]` (`devjail-shell:<pid>.<random>`). _Tested_ on the host 2026-12-24
-   (step 4.4 of [`docs/devjail.md`](../docs/devjail.md#plan)). Closing a
-   terminal window closes no pane, as each window is a tmux session in a group
-   that keeps the panes, so the box rightly runs on then.
+   (step 4.4 of [`docs/devjail.md`](../docs/devjail.md#plan)). One gap, found by
+   `launcher-test.sh` (2026-12-28): a command that ignores SIGHUP (`nohup`),
+   left behind under the launcher's shell, outlives that shell, and without its
+   name isn't found again. It runs on in the box until the last shell there
+   leaves. To fix right after the port (decided 2026-12-28; step 4.8), which
+   itself changes nothing. A second gap (2026-12-28, found by a flake check that
+   failed on it): a box being set up has no devjail shell yet, so another
+   launcher that counts them takes it for empty and stops it, and `activate`
+   fails. That's a `devjail` that joined during the setup and leaves, or the
+   exit watch of a closed pane, still counting up to some 4 s later when the box
+   was stopped and started anew meanwhile. Starting `devjail` again helps.
+   Closing a terminal window closes no pane, as each window is a tmux session in
+   a group that keeps the panes, so the box rightly runs on then.
 
 ## What we learned
 

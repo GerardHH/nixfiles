@@ -23,10 +23,10 @@
 # - --wait waits for Enter, after a refusal too, and keeps the exit status.
 #
 # Usage:
-#   push-test.sh [devjail folder]
+#   push-test.sh [launcher]
 #
-#   The folder holds launcher.sh and host-shell.bash; by default the one above
-#   this script. Needs bash, git, coreutils, findutils, grep and sed. Runs as
+#   The launcher is an executable file; by default launcher.sh in the folder
+#   above this one. Needs bash, git, coreutils, findutils, grep and sed. Runs as
 #   devjail's flake check devjail-push too (tests/checks.nix).
 #
 # Environment:
@@ -47,8 +47,7 @@ if (($# > 1)); then
     sed --quiet '/^# Usage:/,/^# Environment:/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2
     exit 2
 fi
-devjail_folder="$(realpath "${1:-$(dirname "${BASH_SOURCE[0]}")/..}")"
-launcher_file="${devjail_folder}/launcher.sh"
+launcher_file="$(realpath "${1:-$(dirname "${BASH_SOURCE[0]}")/../launcher.sh}")"
 
 pass_count=0
 fail_count=0
@@ -117,7 +116,7 @@ run_push() {
     shift
     : >"${canary_log}"
     push_status=0
-    printf '%s\n' "${push_answers}" | bash "${launcher_file}" push "$@" >"${push_output}" 2>&1 || push_status=$?
+    printf '%s\n' "${push_answers}" | "${launcher_file}" push "$@" >"${push_output}" 2>&1 || push_status=$?
 }
 output_has() {
     grep --quiet --fixed-strings -- "$1" "${push_output}"
@@ -230,7 +229,7 @@ push_status=0
     done
     git -C "${moving_clone}" push --quiet origin feature 2>/dev/null
     printf 'P\n'
-} | bash "${launcher_file}" push "${checkout}" >"${push_output}" 2>&1 || push_status=$?
+} | "${launcher_file}" push "${checkout}" >"${push_output}" 2>&1 || push_status=$?
 expect "the lease refuses when the remote's branch moved after the summary" \
     eval 'test "${push_status}" = 1 && output_has "pushing to origin failed" && test "$(remote_commit feature)" = "$(git -C "${moving_clone}" rev-parse HEAD)"'
 git -C "${checkout}" -c core.hooksPath=/dev/null fetch --quiet origin
@@ -365,7 +364,7 @@ expect "--wait asks after a refusal too, and keeps its status" \
 git -C "${checkout}" -c core.hooksPath=/dev/null switch --quiet feature
 
 push_status=0
-bash "${launcher_file}" popup >"${push_output}" 2>&1 || push_status=$?
+"${launcher_file}" popup >"${push_output}" 2>&1 || push_status=$?
 expect "popup without a client and a pane is refused" \
     eval 'test "${push_status}" = 1 && output_has "takes a client and a pane"'
 

@@ -23,6 +23,16 @@ let
     bashHome = mkTestHome [ { programs.bash.enable = true; } ];
 
     image = devjail.lib.mkNixImage { homeConfiguration = plainHome; };
+
+    # The devjail folder with the shebangs made to work in nix's sandbox,
+    # which has no /usr/bin/env: the suites run the launcher as a program, so
+    # they can take any, and the stand-ins are programs too. From its source
+    # and not the package, whose own lsattr would go before the stand-in.
+    testedFolder = pkgs.runCommand "devjail-tested-folder" { } ''
+        cp --recursive ${../.} "$out"
+        chmod --recursive u+w "$out"
+        patchShebangs --build "$out/launcher.sh" "$out/tests/stand-ins"
+    '';
 in
 {
     home-module =
@@ -55,11 +65,10 @@ in
             '';
 
     # The host's side of the planted-repository defence: host-shell.bash and
-    # the launcher's scan, against a canary (tests/host-shell-test.sh says
-    # what it checks). Needs no podman, so it runs here; the same through a
-    # real box waits for the launcher's own test on the host. bashInteractive,
-    # as the test also runs a real interactive bash; ../. is the devjail
-    # folder, with host-shell.bash and launcher.sh.
+    # what the launcher's init prints, against a canary
+    # (tests/host-shell-test.sh says what it checks). Needs no podman, so it
+    # runs here; the same through a real box is in tests/image-test.sh, on the
+    # host. bashInteractive, as the test also runs a real interactive bash.
     host-shell =
         pkgs.runCommand "devjail-host-shell-check"
             {
@@ -69,14 +78,14 @@ in
                 ];
             }
             ''
-                bash ${./host-shell-test.sh} ${../.}
+                bash ${testedFolder}/tests/host-shell-test.sh
                 touch "$out"
             '';
 
     # devjail push against a bare repository as the remote, and what a box
     # can plant in the checkout's .git (tests/push-test.sh says what it
     # checks). Needs no tmux or network; the popup itself is tried on the
-    # host. ../. is the devjail folder, with launcher.sh and host-shell.bash.
+    # host.
     push =
         pkgs.runCommand "devjail-push-check"
             {
@@ -86,7 +95,24 @@ in
                 ];
             }
             ''
-                bash ${./push-test.sh} ${../.}
+                bash ${testedFolder}/tests/push-test.sh
+                touch "$out"
+            '';
+
+    # The whole launcher by its command line, with stand-ins for podman, nix,
+    # sudo and tmux (tests/launcher-test.sh says what it checks). util-linux:
+    # setsid, for a session per box command, and script, for a terminal.
+    launcher =
+        pkgs.runCommand "devjail-launcher-check"
+            {
+                nativeBuildInputs = [
+                    pkgs.git
+                    pkgs.jq
+                    pkgs.util-linux
+                ];
+            }
+            ''
+                bash ${testedFolder}/tests/launcher-test.sh
                 touch "$out"
             '';
 
@@ -94,7 +120,7 @@ in
     # normally, by die and by signals (tests/exit-test.sh says what it
     # checks).
     exit = pkgs.runCommand "devjail-exit-check" { } ''
-        bash ${./exit-test.sh} ${../.}
+        bash ${testedFolder}/tests/exit-test.sh
         touch "$out"
     '';
 

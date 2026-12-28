@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+#
+# Stand-in for podman in launcher-test.sh: a box without walls. `run` only
+# notes down what it was asked; `exec` really runs its command, on this
+# machine, with the environment the box was given and in a session of its own,
+# as conmon does, so it outlives a client that's killed. `top` lists the
+# processes that are really there and `stop` kills them. So the launcher's
+# shells, signals and exit watch are tested for real; the walls themselves are
+# image-test.sh's.
+#
+# A mount with readonly=true takes the write permission off its source until
+# the box stops, so the launcher's self-check sees what it asked for.
+#
+# Environment:
+#   STAND_IN_STATE - folder with what the stand-ins share:
+#     calls.log       - every call, one a line.
+#     run-arguments   - the last podman run's arguments, one a line.
+#     boxes/<name>/   - a running box: its environment and read-only mounts.
+#     volumes/<name>  - a volume.
+#     images          - loaded images, one a line.
+#     labels/<label>  - the value of a label of the /nix image.
+#     run-fails       - when it's there, podman run fails.
+#     top-fails       - when it's there, podman can't list a box.
+#
+# Returns:
+#   What podman would; 99 for a call it doesn't know, so a launcher that
+#   starts using another one shows up.
+set -o errexit -o nounset -o pipefail
+
+state_folder="${STAND_IN_STATE:?}"
+stand_ins_folder="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
+printf 'podman %s\n' "$*" >>"${state_folder}/calls.log"
+
+# Prints the pids of the box's processes, by the mark exec leaves in their
+# environment. A process that ends while it's looked at is skipped.
+list_box_processes() {
+    local box_name="$1"
+    local process_folder
+    for process_folder in /proc/[0-9]*; do
+        if grep --quiet --null-data --fixed-strings --line-regexp -- "STAND_IN_BOX=${box_name}" \
+            "${process_folder}/environ" 2>/dev/null; then
+            printf '%s\n' "${process_folder#/proc/}"
+        fi
+    done
+}
+
+# Ends the box's processes and takes the box away, as --rm does.
+remove_box() {
+    local box_name="$1"
+    local box_folder="${state_folder}/boxes/${box_name}"
+    [[ -d ${box_folder} ]] || return 1
+    local box_processes readonly_path
+    # Again until none is left, as one may fork while the others end.
+    while box_processes="$(list_box_processes "${box_name}")" && [[ -n ${box_processes} ]]; do
+        # shellcheck disable=SC2086 # one pid a word
+        kill -s KILL ${box_processes} 2>/dev/null || true
+        sleep 0.02
+    done
+    while IFS= read -r readonly_path; do
+        chmod u+w "${readonly_path}"
+    done <"${box_folder}/readonly-paths"
+    rm --recursive --force "${box_folder}"
+}
+
+# The last argument, which is the box, image or volume in most calls.
+last_argument="${*: -1}"
+
+case "$1 ${2:-}" in
+"container inspect")
+    [[ -d ${state_folder}/boxes/${last_argument} ]] || exit 125
+    printf 'true\n'
+    ;;
+"image exists") grep --quiet --fixed-strings --line-regexp -- "${last_argument}" "${state_folder}/images" ;;
+"image inspect")
+    # --format '{{index .Labels "<label>"}}'
+    label_name="$(sed --quiet 's/.*{{index \.Labels "\([^"]*\)"}}.*/\1/p' <<<"$*")"
+    cat "${state_folder}/labels/${label_name:?}" 2>/dev/null || printf '<no value>\n'
+    ;;
+"load "*)
+    # The stand-in image stream is the image's name.
+    cat >>"${state_folder}/images"
+    ;;
+"volume exists") [[ -e ${state_folder}/volumes/${last_argument} ]] ;;
+"volume rm") rm "${state_folder}/volumes/${last_argument}" ;;
+"rm "*) remove_box "${last_argument}" ;;
+"stop "*) remove_box "${last_argument}" ;;
+"top "*)
+    [[ -d ${state_folder}/boxes/$2 && ! -e ${state_folder}/top-fails ]] || exit 125
+    [[ "${*:3}" == "pid pgid args" ]] || exit 99
+    printf 'PID PGID COMMAND\n1 1 sleep infinity\n'
+    while IFS= read -r process_id; do
+        # The group is the third field after the name, which is in
+        # parentheses and may hold spaces.
+        process_stat="$(cat "/proc/${process_id}/stat" 2>/dev/null)" || continue
+        read -r _ _ process_group _ <<<"${process_stat##*) }"
+        process_arguments="$(tr '\0\n' '  ' <"/proc/${process_id}/cmdline" 2>/dev/null)" || continue
+        printf '%s %s %s\n' "${process_id}" "${process_group}" "${process_arguments}"
+    done < <(list_box_processes "$2")
+    ;;
+"run "*)
+    printf '%s\n' "${@:2}" >"${state_folder}/run-arguments"
+    [[ ! -e ${state_folder}/run-fails ]] || exit 125
+    box_name="" box_environment=() readonly_paths=() previous_argument=""
+    for argument in "$@"; do
+        case "${previous_argument}" in
+        --name) box_name="${argument}" ;;
+        --env) box_environment+=("${argument}") ;;
+        --volume) : >"${state_folder}/volumes/${argument%%:*}" ;;
+        --mount)
+            if [[ ${argument} == type=bind,source=*,readonly=true ]]; then
+                readonly_path="${argument#type=bind,source=}"
+                readonly_paths+=("${readonly_path%%,target=*}")
+            fi
+            ;;
+        *) ;;
+        esac
+        previous_argument="${argument}"
+    done
+    box_folder="${state_folder}/boxes/${box_name:?}"
+    mkdir "${box_folder}"
+    printf '%s\0' "${box_environment[@]}" >"${box_folder}/environment"
+    printf '%s\n' "${readonly_paths[@]}" >"${box_folder}/readonly-paths"
+    chmod a-w "${readonly_paths[@]}"
+    printf 'container-id\n'
+    ;;
+"exec "*)
+    shift
+    exec_environment=()
+    while [[ $1 == -* ]]; do
+        case "$1" in
+        --interactive | --tty) shift ;;
+        --workdir)
+            cd "$2"
+            shift 2
+            ;;
+        --env)
+            exec_environment+=("$2")
+            shift 2
+            ;;
+        *) exit 99 ;;
+        esac
+    done
+    box_name="$1"
+    shift
+    box_folder="${state_folder}/boxes/${box_name}"
+    [[ -d ${box_folder} ]] || exit 125
+    box_environment=()
+    mapfile -d '' -t box_environment <"${box_folder}/environment"
+    # setsid is the client: it waits in the launcher's process group and
+    # passes the status on, while the command has a session of its own. The
+    # environment starts empty, as nothing of the host's comes along.
+    # BASH_ENV: what the box's bash would find different from this machine.
+    exec setsid --fork --wait env --ignore-environment \
+        "PATH=${PATH}" "${box_environment[@]}" "${exec_environment[@]}" \
+        "STAND_IN_BOX=${box_name}" "STAND_IN_STATE=${state_folder}" \
+        "BASH_ENV=${stand_ins_folder}/box-functions.bash" "$@"
+    ;;
+*)
+    printf 'stand-in podman: unknown call: %s\n' "$*" >&2
+    exit 99
+    ;;
+esac
