@@ -8,6 +8,7 @@ instead, so what needs undoing is undone by the code that did it.
 import os
 import signal
 import subprocess
+from collections.abc import Callable
 from types import FrameType
 from typing import NoReturn
 
@@ -58,12 +59,17 @@ def end_by_signal(signal_number: int) -> NoReturn:
     raise SystemExit(128 + signal_number)
 
 
-def wait_through_ctrl_c(process: subprocess.Popen[bytes]) -> int:
+def wait_through_ctrl_c(
+    process: subprocess.Popen[bytes], meanwhile: Callable[[], None] | None = None
+) -> int:
     """Waits for a program the terminal sends the Ctrl+C to as well.
 
     It decides what the Ctrl+C means, as a shell leaves that to the program it
     runs: one that dies of it ends the launcher too, one that handles it goes
     on. Returns its status as a shell gives it, 128 and up for a signal.
+
+    meanwhile is what the launcher does for the program before the wait, such
+    as feeding its input.
     """
     interrupted = False
 
@@ -74,6 +80,8 @@ def wait_through_ctrl_c(process: subprocess.Popen[bytes]) -> int:
     previous_handler = signal.getsignal(signal.SIGINT)
     if previous_handler != signal.SIG_IGN:
         signal.signal(signal.SIGINT, note_interrupt)
+    if meanwhile is not None:
+        meanwhile()
     return_code = process.wait()
     # Not in a finally: when another signal ended the wait, SIGINT is ignored
     # by now, and stays so.

@@ -14,7 +14,7 @@ def parse_arguments(command_arguments: list[str]) -> argparse.Namespace:
     parser = _build_parser()
     if command_arguments[:1] == ["--"]:
         return _parse_box_command(parser, command_arguments[1:])
-    parser.set_defaults(box_command=[])
+    parser.set_defaults(box_command=[], wait=False)
     return parser.parse_args(command_arguments)
 
 
@@ -28,7 +28,7 @@ def _parse_box_command(
     """
     if not box_command:
         parser.error("-- needs a command to run in the box")
-    return argparse.Namespace(subcommand=None, box_command=box_command)
+    return argparse.Namespace(subcommand=None, box_command=box_command, wait=False)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -168,9 +168,14 @@ def _build_parser() -> argparse.ArgumentParser:
     push.add_argument(
         "--remote",
         metavar="<name>",
+        default="",
         help="the remote; by default origin, or the only one in .git/config",
     )
     push.add_argument("checkout", nargs="?", default="", help=CHECKOUT_HELP)
+
+    # Only for the popup, which would close on the last words: left out of the
+    # help.
+    push.add_argument("--wait", action="store_true", help=argparse.SUPPRESS)
 
     popup = add_subcommand(
         "popup",

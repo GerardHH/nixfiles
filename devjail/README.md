@@ -1030,11 +1030,13 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `devjail.py` is the program, `command_line.py` its arguments and help
     (argparse), `main.py` runs the subcommand, then a module per part:
     `start.py` enters a box, `new_box.py` sets one up, `shell.py` runs the
-    shell, `leaving.py` and `exit_watch.py` see to the way out. `push` and
-    `popup` aren't in it yet. The program's first line has Python take nothing
-    from the checkout it starts in, which the box can write (`-I`), nor any
-    package beside the standard library (`-S`). Without `-I` it refuses to run.
-    `pyproject.toml` has the settings of black, ruff, mypy and pyright.
+    shell, `leaving.py` and `exit_watch.py` see to the way out. `push.py` asks
+    and pushes, with `push_checks.py` for what it refuses, `push_plan.py` for
+    what goes where, `push_views.py` for what it shows and `host_git.py` for the
+    git it runs; the popup is in `tmux.py`. The program's first line has Python
+    take nothing from the checkout it starts in, which the box can write (`-I`),
+    nor any package beside the standard library (`-S`). Without `-I` it refuses
+    to run. `pyproject.toml` has the settings of black, ruff, mypy and pyright.
   - `homeModules.host` (`host-module.nix`, 2026-12-20): the host's side.
     `devjail.enable` puts the launcher on `PATH`; `devjail.nixImage` (the
     flake installable of the boxes' `/nix` image, evaluated at each start),
@@ -1080,9 +1082,10 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `.mailmap` and escape codes in a message don't change what's shown; a
     detached HEAD, a symlink in `.git`, alternates with an entry (shown), a
     shallow file, Git LFS and a remote only in `.git/remotes` are refused, while
-    alternates without entries pass; `--wait` waits for Enter. 45 checks, all
-    passed outside nix's sandbox (2026-12-22). `devjail-exit` (2026-12-22) runs
-    `tests/exit-test.sh`: the launcher's "On exit" section, taken from
+    alternates without entries pass; `GIT_OBJECT_DIRECTORY` in the environment
+    changes nothing; `--wait` waits for Enter. 48 checks, all passed outside
+    nix's sandbox on both launchers (2026-12-29). `devjail-exit` (2026-12-22)
+    runs `tests/exit-test.sh`: the launcher's "On exit" section, taken from
     `launcher.sh` as it is, with stand-ins for podman and tmux, ended normally,
     by a refusal and by SIGINT, SIGTERM and SIGHUP to its process group. The
     pane is unmarked every time, an unfinished box is stopped, the last-one-out
@@ -1126,7 +1129,9 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     port's modules, where `launcher.sh`, which the suites take too, does
     otherwise or can't be asked from the outside: `refusePaths` it can't read,
     the names of boxes, which existing home volumes go by, a Ctrl+C a command
-    handles itself, and leaving a box as `exit-test.sh` checks it for the bash.
+    handles itself, leaving a box as `exit-test.sh` checks it for the bash, and
+    for `push` a guard file without settings it can use and a symlink very deep
+    in `.git`.
   - The suites take the launcher to test as an argument, an executable file
     (`image-test.sh` as `--launcher <file>`), by default `launcher.sh`
     (2026-12-28). All but `exit-test.sh`, which cuts its section out of

@@ -20,6 +20,7 @@
 # - It refuses a detached HEAD, a symlink in .git, alternates (showing their
 #   entries; a file without entries passes), a shallow file, Git LFS, and a
 #   remote that's only in the legacy .git/remotes.
+# - It uses the checkout's own objects, whatever GIT_OBJECT_DIRECTORY says.
 # - --wait waits for Enter, after a refusal too, and keeps the exit status.
 #
 # Usage:
@@ -351,6 +352,21 @@ printf 'URL: %s\nPush: refs/heads/*:refs/heads/*\n' "${box_remote}" >"${legacy_c
 run_push p "${legacy_checkout}"
 expect "a remote only in .git/remotes is refused" \
     eval 'test "${push_status}" = 1 && output_has "has no remote" && test -z "$(git -C "${box_remote}" for-each-ref)"'
+run_push p --remote origin "${legacy_checkout}"
+expect "also when it's named with --remote" \
+    eval 'test "${push_status}" = 1 && output_has "no remote origin" && test -z "$(git -C "${box_remote}" for-each-ref)"'
+
+# --- The caller's environment -------------------------------------------------
+
+# Variables that point git at other objects: with them git finds no commit.
+mkdir --parents "${scratch_directory}/other-objects"
+export GIT_OBJECT_DIRECTORY="${scratch_directory}/other-objects"
+expect "without push's care, git takes its objects from GIT_OBJECT_DIRECTORY" \
+    eval '! git -C "${checkout}" rev-parse --verify --quiet "HEAD^{commit}" >/dev/null 2>&1'
+run_push n "${checkout}"
+unset GIT_OBJECT_DIRECTORY
+expect "push uses the checkout's own objects all the same" \
+    eval 'test "${push_status}" = 0 && output_has "nothing pushed"'
 
 # --- --wait, as from the popup ------------------------------------------------
 
@@ -365,8 +381,9 @@ git -C "${checkout}" -c core.hooksPath=/dev/null switch --quiet feature
 
 push_status=0
 "${launcher_file}" popup >"${push_output}" 2>&1 || push_status=$?
+# launcher.sh has its own message and status 1, the port argparse's and 2.
 expect "popup without a client and a pane is refused" \
-    eval 'test "${push_status}" = 1 && output_has "takes a client and a pane"'
+    eval 'test "${push_status}" != 0 && { output_has "takes a client and a pane" || output_has "required: client, pane"; }'
 
 printf '\n%d passed, %d failed\n' "${pass_count}" "${fail_count}"
 ((fail_count == 0))

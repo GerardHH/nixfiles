@@ -1,9 +1,8 @@
 """devjail's subcommands: which module runs each, and the exit status.
 
-A port of launcher.sh, not finished: push and popup are still that script's
-(step 4.8 in docs/devjail.md). `devjail --help`
-says what each command does (command_line.py), "The launcher" in
-devjail/README.md how and why.
+A port of launcher.sh, which is still the one in use (step 4.8 in
+docs/devjail.md). `devjail --help` says what each command does
+(command_line.py), "The launcher" in devjail/README.md how and why.
 
 Files, outside any checkout, so no box can write them:
   ~/.config/devjail/settings.json      the settings (settings.py)
@@ -16,8 +15,8 @@ Files, outside any checkout, so no box can write them:
 """
 
 import argparse
-import os
 
+import paths
 from command_line import parse_arguments
 from errors import DevjailError
 
@@ -32,10 +31,8 @@ def main(command_arguments: list[str]) -> int:
 
 
 def _print_host_shell_guard() -> None:
-    """Prints host-shell.bash, from the devjail folder above this one."""
-    launcher_folder = os.path.dirname(os.path.realpath(__file__))
-    guard_path = f"{os.path.dirname(launcher_folder)}/host-shell.bash"
-    with open(guard_path) as guard_file:
+    """Prints host-shell.bash, for the host's bash to evaluate."""
+    with open(paths.guard_path()) as guard_file:
         print(guard_file.read(), end="")
 
 
@@ -50,14 +47,20 @@ def _run_with_messages(options: argparse.Namespace) -> int:
 
     console.set_up_messages()
     try:
-        return _run_subcommand(options)
+        exit_status = _run_subcommand(options)
     # OSError: what the system refuses, such as a settings file without read
     # permission or a program that isn't there. Its text names the file.
     except (DevjailError, OSError) as error:
         console.log.error("%s", error)
-        return 1
+        exit_status = 1
     except signals.EndedBySignal as ending:
         signals.end_by_signal(ending.signal_number)
+    # After a refusal too, which would go with the popup otherwise.
+    if options.wait:
+        import push
+
+        push.wait_for_enter()
+    return exit_status
 
 
 def _let_ctrl_c_end_the_launcher() -> None:
@@ -80,6 +83,8 @@ def _run_subcommand(options: argparse.Namespace) -> int:
         signals.raise_on_signals()
         return start.enter_box(options.box_command)
 
+    import push
+    import tmux
     import upkeep
 
     _let_ctrl_c_end_the_launcher()
@@ -90,8 +95,10 @@ def _run_subcommand(options: argparse.Namespace) -> int:
             upkeep.unlock_checkout(options.checkout)
         case "remove":
             upkeep.remove_checkout(options.checkout, skip_question=options.yes)
-        case unported_subcommand:
-            raise DevjailError(
-                f"{unported_subcommand} isn't ported yet: use launcher.sh"
-            )
+        case "push":
+            push.push_checkout(options.checkout, options.remote)
+        case "popup":
+            return tmux.open_push_popup(options.client, options.pane)
+        case unknown_subcommand:
+            raise AssertionError(f"{unknown_subcommand} runs nothing")
     return 0

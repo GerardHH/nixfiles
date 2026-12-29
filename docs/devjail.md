@@ -5,15 +5,14 @@ boxes nixfiles runs, and what the host needed first. What devjail is and how it
 works, with its decisions, open questions and experiments, is in
 [`devjail/README.md`](../devjail/README.md).
 
-Status (2026-12-28): designed; steps 1 to 3 of the [plan](#plan) done, so far as
+Status (2026-12-29): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
-to 4.7 done, and 4.4 too. The launcher's port from bash to Python (4.8) has
-begun: its tests are widened, and the settings, the checks before a start,
-`lock`, `unlock`, `remove` and `init` are ported (2026-12-29); next the start.
-Then the proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7).
-"Planned" below means just that. As parts get built, their section turns into
-how it works. Every claim marked _tested_ was tried, the rest comes from
-documentation or source code, and _to try_ means neither.
+to 4.7 done, and 4.4 too. The launcher's port from bash to Python (4.8) is
+written, beside the bash (2026-12-29); next it takes the bash's place. Then the
+proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7). "Planned"
+below means just that. As parts get built, their section turns into how it
+works. Every claim marked _tested_ was tried, the rest comes from documentation
+or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -379,39 +378,50 @@ already.
            becomes unit tests, or goes where `launcher-test.sh` has the same
            case.
 
-           Done (2026-12-29), in `devjail/launcher/`: all but `push` and
-           `popup`, which come next. Tested outside nix's sandbox with a
-           throwaway script that runs the port and leaves those two to
-           `launcher.sh`: `launcher-test.sh` passes, and `host-shell-test.sh` on
-           the port alone. Both launchers make the same calls to podman, nix and
-           tmux in the same scenario, but that the bash stops a failed box twice
-           and sorts the store's owners in the box; a closed pane under an
+           Done (2026-12-29), in `devjail/launcher/`. `launcher-test.sh`,
+           `push-test.sh` and `host-shell-test.sh` pass on it outside nix's
+           sandbox. Both launchers make the same calls to podman, nix and tmux
+           in the same scenario, but that the bash stops a failed box twice and
+           sorts the store's owners in the box; a closed pane under an
            interactive bash had the box stopped in 6 hangups of 6, and nine
-           copies with one thing broken in each failed the suite.
-           `exit-test.sh`'s cases that `launcher-test.sh` doesn't have are unit
-           tests now. _To try_ on the host, in a real box, which takes no
-           `push`:
+           copies with one thing broken in each failed the suite. `push` prints
+           the same as the bash in every push of `push-test.sh`, but for a
+           `devjail:` less in the refusal of alternates. Of 20 copies with one
+           of its protections taken out, 17 failed the suite. Two more do with
+           the checks added for them; the last lacked the `.mailmap` settings,
+           which change nothing in the formats `push` uses. In `less`, a Ctrl+C
+           and quitting before the end lead back to the question (tried on a
+           terminal). `exit-test.sh`'s cases that `launcher-test.sh` doesn't
+           have are unit tests now. _Tested_ on the host the same day, before
+           `push` and `popup` were in it, all passed: `nix flake check`, and in
+           a real box, which takes no `push`:
 
            ```bash
            devjail/tests/image-test.sh --launcher devjail/launcher/devjail.py \
                .#nix-image-devjail-rust
            ```
 
+           _To try_ on the host: `push` and `popup` of the port, with a real
+           remote and the host's tmux.
+
            What differs from `launcher.sh`, on purpose: a `refusePaths` that
            isn't a list of texts is refused, and `/` in it refuses every
            checkout, where the bash skipped either and gave the box. The command
            line is argparse's: its own help, one per subcommand
-           (`devjail lock --help`), and status 2 where `remove` and `init` gave
-           1 for wrong usage. Messages go through `logging`, and are clearer for
-           a folder that isn't there, settings that aren't JSON and a chattr
-           that fails. A `devcontainer.json` whose `image` starts with `-` is
-           refused, as podman would take it for one of its options, and so is a
-           `containerEnv` that isn't an object. The self-check also fails when
-           the store's database isn't there. nix gets no input, so it can't ask
-           whether to trust a flake's own settings, nor read what's meant for a
-           command in the box. `init` loads neither `logging` nor what it
-           doesn't need, as every new host shell runs it; it takes 30 ms, where
-           the bash takes 12, most of it Python 3.14's argparse.
+           (`devjail lock --help`), and status 2 where `remove`, `init`, `push`
+           and `popup` gave 1 for wrong usage. Messages go through `logging`,
+           and are clearer for a folder that isn't there, settings that aren't
+           JSON and a chattr that fails. A `devcontainer.json` whose `image`
+           starts with `-` is refused, as podman would take it for one of its
+           options, and so is a `containerEnv` that isn't an object. The
+           self-check also fails when the store's database isn't there. nix gets
+           no input, so it can't ask whether to trust a flake's own settings,
+           nor read what's meant for a command in the box. `push` also replaces
+           the control characters U+0080 to U+009F, which some terminals take
+           for escape codes, and quitting `less` before the end no longer ends
+           it. `init` loads neither `logging` nor what it doesn't need, as every
+           new host shell runs it; it takes 30 ms, where the bash takes 12, most
+           of it Python 3.14's argparse.
         3. Swap it in `launcher.nix`, with a linter and a type checker at the
            build, as shellcheck is now (ruff and mypy, with
            `devjail/pyproject.toml`), and make it the suites' default. Switch,
@@ -435,7 +445,8 @@ already.
              (_tested_: they come through). `remove` prints commit subjects the
              same way, and a start the image's name from `devcontainer.json` and
              the end of `activate`'s output. `push` already makes such text
-             harmless (`sanitize_text`), which these can use too.
+             harmless (`replace_control_characters` in `console.py`), which
+             these can use too.
       - **Done when** every suite passes against the port, `image-test.sh` on
         the host too; the pane-close test of 4.4.2 passes by hand again; the
         Rust project's box starts with the home volume it had; and

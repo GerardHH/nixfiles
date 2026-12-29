@@ -1,6 +1,7 @@
 """The launcher's messages on the terminal, by the standard library's logging."""
 
 import logging
+import re
 from collections.abc import Iterable
 
 log = logging.getLogger("devjail")
@@ -32,6 +33,16 @@ def _let_failed_messages_go() -> None:
     unwritten message fails again at the exit and turns the status into 120.
     """
     logging.raiseExceptions = False
+
+
+def replace_control_characters(text: str) -> str:
+    """Text the box wrote, with a ? for each control character.
+
+    They could move the cursor, erase lines or recolour what's around it. Tab
+    and newline stay. The second range has ESC's one-character forms too,
+    which some terminals take in UTF-8 text.
+    """
+    return re.sub("[\x00-\x08\x0b-\x1f\x7f-\x9f]", "?", text)
 
 
 def indent_lines(lines: Iterable[str], indent: str = "  ") -> str:

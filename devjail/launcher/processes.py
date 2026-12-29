@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+from collections.abc import Mapping
 from typing import IO
 
 from errors import DevjailError
@@ -11,7 +12,11 @@ from errors import DevjailError
 ENDING_SECONDS = 5
 
 
-def read_output(*command: str, show_errors: bool = False) -> str | None:
+def read_output(
+    *command: str,
+    show_errors: bool = False,
+    environment: Mapping[str, str] | None = None,
+) -> str | None:
     """A command's output without its last newline, or None when it fails.
 
     What it says on stderr is dropped, unless it's to be shown: the caller
@@ -23,6 +28,7 @@ def read_output(*command: str, show_errors: bool = False) -> str | None:
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=None if show_errors else subprocess.DEVNULL,
+        env=environment,
         check=False,
     )
     return _decode_output(result.stdout) if result.returncode == 0 else None
@@ -48,7 +54,11 @@ def succeeds(*command: str) -> bool:
     return read_output(*command) is not None
 
 
-def run(*command: str, output_file: IO[bytes] | None = None) -> bool:
+def run(
+    *command: str,
+    output_file: IO[bytes] | None = None,
+    environment: Mapping[str, str] | None = None,
+) -> bool:
     """Runs a command that changes something, and returns whether it worked.
 
     Its errors are shown, its other output is dropped; both go to the output
@@ -59,6 +69,7 @@ def run(*command: str, output_file: IO[bytes] | None = None) -> bool:
         stdin=subprocess.DEVNULL,
         stdout=output_file or subprocess.DEVNULL,
         stderr=output_file,
+        env=environment,
     )
     return _wait_for(process) == 0
 

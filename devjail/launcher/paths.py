@@ -1,4 +1,4 @@
-"""The user's folders, and comparing paths."""
+"""The user's folders, the launcher's own, and comparing paths."""
 
 import os
 
@@ -24,6 +24,16 @@ def state_folder() -> str:
     """Where the list of checkouts is; mounted into no box."""
     state_home = os.environ.get("XDG_STATE_HOME") or f"{home_folder()}/.local/state"
     return f"{state_home}/devjail"
+
+
+def launcher_folder() -> str:
+    """The folder of these modules, by its real path."""
+    return os.path.dirname(os.path.realpath(__file__))
+
+
+def guard_path() -> str:
+    """host-shell.bash, in the devjail folder above this one."""
+    return f"{os.path.dirname(launcher_folder())}/host-shell.bash"
 
 
 def expand_home(path: str) -> str:

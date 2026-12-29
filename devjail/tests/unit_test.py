@@ -22,10 +22,14 @@ sys.path.append(
     os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "launcher")
 )
 
+import host_git
 import leaving
 import paths
+import push_checks
 import signals
 from checkout import Checkout
+from command_line import parse_arguments
+from console import replace_control_characters
 from devcontainer import ProjectImage, read_project_image
 from errors import DevjailError
 from podman import BoxProcess
@@ -137,6 +141,82 @@ class DevcontainerTest(unittest.TestCase):
                 self.assertRaisesRegex(DevjailError, "isn't a JSON object"),
             ):
                 self.read(values)
+
+
+class ControlCharactersTest(unittest.TestCase):
+    def test_escape_codes_are_replaced(self) -> None:
+        self.assertEqual(replace_control_characters("a\x1b[2Kb\rc\x7f"), "a?[2Kb?c?")
+
+    def test_one_character_escape_codes_are_replaced(self) -> None:
+        self.assertEqual(replace_control_characters("a\x9b2Kb"), "a?2Kb")
+
+    def test_other_text_stays(self) -> None:
+        self.assertEqual(replace_control_characters("é\t…\n"), "é\t…\n")
+
+
+class GuardSettingsTest(unittest.TestCase):
+    """push's git settings from host-shell.bash: a broken file ends the push."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.guard_path = f"{folder.name}/host-shell.bash"
+        patched_path = mock.patch("paths.guard_path", return_value=self.guard_path)
+        patched_path.start()
+        self.addCleanup(patched_path.stop)
+
+    def start_git(self, guard_text: str) -> None:
+        with open(self.guard_path, "w") as guard_file:
+            guard_file.write(guard_text)
+        host_git.HostGit(Checkout("/project"))
+
+    def test_settings_are_read(self) -> None:
+        self.start_git("DEVJAIL_GIT_SETTINGS=(\n    core.hooksPath=/dev/null\n)\n")
+
+    def test_a_file_without_settings_is_refused(self) -> None:
+        for guard_text in ("", "DEVJAIL_GIT_SETTINGS=(\n)\n"):
+            with self.assertRaisesRegex(DevjailError, "no git settings"):
+                self.start_git(guard_text)
+
+    def test_a_line_that_is_no_setting_is_refused(self) -> None:
+        with self.assertRaisesRegex(DevjailError, "odd setting"):
+            self.start_git("DEVJAIL_GIT_SETTINGS=(\n    $(date)\n)\n")
+
+
+class SymlinkSearchTest(unittest.TestCase):
+    """push refuses a symlink anywhere in .git, however deep."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.checkout = Checkout(folder.name)
+        os.mkdir(self.checkout.git_directory)
+
+    def test_a_deep_symlink_is_found(self) -> None:
+        # Deeper than Python's limit for a function that calls itself, which
+        # os.makedirs is too.
+        deep_folder = self.checkout.git_directory
+        for _ in range(1200):
+            deep_folder += "/d"
+            os.mkdir(deep_folder)
+        push_checks.refuse_misleading_files(self.checkout)
+        os.symlink("/", f"{deep_folder}/link")
+        with self.assertRaisesRegex(DevjailError, "is a symlink"):
+            push_checks.refuse_misleading_files(self.checkout)
+
+    def test_a_folder_that_cannot_be_read_ends_the_push(self) -> None:
+        with (
+            mock.patch("os.scandir", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            push_checks.refuse_misleading_files(self.checkout)
+
+
+class PushArgumentsTest(unittest.TestCase):
+    def test_only_the_popup_waits(self) -> None:
+        self.assertFalse(parse_arguments(["push"]).wait)
+        self.assertTrue(parse_arguments(["push", "--wait", "/project"]).wait)
+        self.assertFalse(parse_arguments(["--", "push", "--wait"]).wait)
 
 
 class FakeBox:
