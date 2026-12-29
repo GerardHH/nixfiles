@@ -1,5 +1,12 @@
+--- A key's action: call one of agentic's functions, leaving the cursor where it is.
+---
+--- When agentic moves the cursor to the prompt it also starts insert mode, with
+--- no option for the one without the other. `restore_session` and
+--- `stop_generation` take no such option and ignore it.
+--- @param function_name string
+--- @return fun()
 local function agentic(function_name)
-    return function() require("agentic")[function_name]() end
+    return function() require("agentic")[function_name]({ focus_prompt = false }) end
 end
 
 --- Notify when an agent session is finished.
