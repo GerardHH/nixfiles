@@ -27,10 +27,10 @@
 # Usage:
 #   host-shell-test.sh [launcher]
 #
-#   The launcher is an executable file; by default launcher.sh in the folder
-#   above this one, where host-shell.bash is too. Needs bash, git and coreutils, nothing else: no
-#   podman, no network, no root. Runs as devjail's flake check
-#   devjail-host-shell too (tests/checks.nix).
+#   The launcher is an executable file; by default launcher/devjail.py in
+#   the folder above this one, where host-shell.bash is too. Needs Python, bash,
+#   git and coreutils, nothing else: no podman, no network, no root. Runs as
+#   devjail's flake check devjail-host-shell too (tests/checks.nix).
 #
 # Environment:
 #   TMPDIR - where its scratch checkout goes, removed at the exit.
@@ -52,7 +52,7 @@ if (($# > 1)); then
 fi
 devjail_folder="$(realpath "$(dirname "${BASH_SOURCE[0]}")/..")"
 guard_file="${devjail_folder}/host-shell.bash"
-launcher_file="$(realpath "${1:-${devjail_folder}/launcher.sh}")"
+launcher_file="$(realpath "${1:-${devjail_folder}/launcher/devjail.py}")"
 
 pass_count=0
 fail_count=0

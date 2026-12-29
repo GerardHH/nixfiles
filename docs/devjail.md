@@ -7,12 +7,12 @@ works, with its decisions, open questions and experiments, is in
 
 Status (2026-12-29): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
-to 4.7 done, and 4.4 too. The launcher's port from bash to Python (4.8) is
-written, beside the bash (2026-12-29); next it takes the bash's place. Then the
-proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7). "Planned"
-below means just that. As parts get built, their section turns into how it
-works. Every claim marked _tested_ was tried, the rest comes from documentation
-or source code, and _to try_ means neither.
+to 4.7 done, and 4.4 too. The launcher is Python now (4.8, 2026-12-29); next
+come some days of use, and the gaps found on the way. Then the proxy (step 6),
+before seccomp (step 5) and the nixfiles box (step 7). "Planned" below means
+just that. As parts get built, their section turns into how it works. Every
+claim marked _tested_ was tried, the rest comes from documentation or source
+code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -111,7 +111,7 @@ already.
          and done 2026-12-24, all its checks passed on the host): the command
          in the
          project's box instead of a login shell. What the rest needs, so it
-         comes first. In `open_shell` in `launcher.sh`, so a start and a join
+         comes first. In `shell.py`, so a start and a join
          take it alike.
          - It runs in a login shell's environment (`bash --login -c`, so the
            profile's `PATH`; `config/bashrc` sets that before its
@@ -241,7 +241,7 @@ already.
 
          Decided (2026-12-28): it can run unattended, for a pipeline later. So
          `devjail remove` got `--yes`, and only sudo may ask something. It
-         runs `launcher.sh` from the checkout, so a change is tested before a
+         runs the launcher from the checkout, so a change is tested before a
          switch.
    5. **The fixes from the review inside the box** ("To try" 9 in
       [`devjail/README.md`](../devjail/README.md#to-try); next, decided
@@ -401,8 +401,9 @@ already.
                .#nix-image-devjail-rust
            ```
 
-           _To try_ on the host: `push` and `popup` of the port, with a real
-           remote and the host's tmux.
+           `nix flake check` again with `push` and `popup` in it, both by hand
+           on the host, and a start of the Rust project's box: all worked
+           (2026-12-29).
 
            What differs from `launcher.sh`, on purpose: a `refusePaths` that
            isn't a list of texts is refused, and `/` in it refuses every
@@ -423,9 +424,22 @@ already.
            new host shell runs it; it takes 30 ms, where the bash takes 12, most
            of it Python 3.14's argparse.
         3. Swap it in `launcher.nix`, with a linter and a type checker at the
-           build, as shellcheck is now (ruff and mypy, with
-           `devjail/pyproject.toml`), and make it the suites' default. Switch,
-           use it for some days, then delete `launcher.sh`.
+           build, as shellcheck was (ruff and mypy, with
+           `devjail/pyproject.toml`), and make it the suites' default. Done
+           (2026-12-29); how it's packaged is in
+           [The module](../devjail/README.md#the-module). `nix flake check` runs
+           `push-test.sh` and `host-shell-test.sh` on the package, and
+           `launcher-test.sh` on the source, as the package's own `lsattr` would
+           go before the stand-in. Tried without nix's daemon, by running the
+           package's phases by hand: every suite but `image-test.sh`, which
+           needs podman, passes, `launcher-test.sh` with nixpkgs' Python (3.13)
+           and the host's (3.14). `devjail init bash` takes about 23 ms from the
+           package, where the modules are compiled, and 35 from the checkout.
+
+           _To try_ on the host: the build, then a switch.
+
+           Left: some days of use, then delete `launcher.sh`, `exit-test.sh` and
+           its check, and what the suites say about the bash.
         4. Then fix the gap `launcher-test.sh` found (decided 2026-12-28): a
            command that ignores SIGHUP, left behind by a closed pane or a
            Ctrl+C beside another shell, runs on in the box until the last

@@ -26,9 +26,10 @@
 # Usage:
 #   push-test.sh [launcher]
 #
-#   The launcher is an executable file; by default launcher.sh in the folder
-#   above this one. Needs bash, git, coreutils, findutils, grep and sed. Runs as
-#   devjail's flake check devjail-push too (tests/checks.nix).
+#   The launcher is an executable file; by default launcher/devjail.py in
+#   the folder above this one. Needs Python, bash, git, less, coreutils,
+#   findutils, grep and sed. Runs as devjail's flake check devjail-push too
+#   (tests/checks.nix).
 #
 # Environment:
 #   TMPDIR - where its scratch repositories go, removed at the exit.
@@ -48,7 +49,7 @@ if (($# > 1)); then
     sed --quiet '/^# Usage:/,/^# Environment:/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2
     exit 2
 fi
-launcher_file="$(realpath "${1:-$(dirname "${BASH_SOURCE[0]}")/../launcher.sh}")"
+launcher_file="$(realpath "${1:-$(dirname "${BASH_SOURCE[0]}")/../launcher/devjail.py}")"
 
 pass_count=0
 fail_count=0
@@ -381,7 +382,7 @@ git -C "${checkout}" -c core.hooksPath=/dev/null switch --quiet feature
 
 push_status=0
 "${launcher_file}" popup >"${push_output}" 2>&1 || push_status=$?
-# launcher.sh has its own message and status 1, the port argparse's and 2.
+# argparse's message and status 2; launcher.sh has its own and 1.
 expect "popup without a client and a pane is refused" \
     eval 'test "${push_status}" != 0 && { output_has "takes a client and a pane" || output_has "required: client, pane"; }'
 

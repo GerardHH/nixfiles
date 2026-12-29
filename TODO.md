@@ -125,14 +125,15 @@ warn at a start).
 Next the launcher's port from bash to Python (step 4.8 in `docs/devjail.md`,
 with its order and what "done" means; decided 2026-12-28). Its first part, a
 wider net of tests while the launcher is still bash, is done and passes on the
-host (2026-12-28). Of the port itself, in `devjail/launcher/` beside
-`launcher.sh`, all is written (2026-12-29); all but `push` and `popup` passes on
-the host. Next: `nix flake check` again, and the port's `push` and popup by hand
-on the host; then swap it in (part 3 there), and the gaps the tests and the port
-found (part 4). Then the proxy (step 6; Squid, not one we write), then seccomp
-(step 5), then the nixfiles box (step 7), in that order (decided 2026-12-23).
-One machine, on the `lely` profile, whose switch is impure, so the nixfiles box
-waits for the proxy; what it needs is listed under step 7 in `docs/devjail.md`.
+host (2026-12-28). The port itself, in `devjail/launcher/`, is done and works on
+the host, `push` and the popup too (2026-12-29), and it has taken the bash's
+place in the package. Next: `nix flake check` and a switch; the pane-close test
+by hand; after some days of use, delete `launcher.sh` and `exit-test.sh` (part 3
+there); then the gaps the tests and the port found (part 4). Then the proxy
+(step 6; Squid, not one we write), then seccomp (step 5), then the nixfiles box
+(step 7), in that order (decided 2026-12-23). One machine, on the `lely`
+profile, whose switch is impure, so the nixfiles box waits for the proxy; what
+it needs is listed under step 7 in `docs/devjail.md`.
 
 ## Next
 

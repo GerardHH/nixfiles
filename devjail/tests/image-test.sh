@@ -27,8 +27,8 @@
 # Usage:
 #   image-test.sh [--launcher <file>] <image installable> [command line…]
 #
-#   The launcher is an executable file; by default launcher.sh in the folder
-#   above this one.
+#   The launcher is an executable file; by default launcher/devjail.py in
+#   the folder above this one.
 #
 #   The installable is a flake output made with lib.devjail.mkNixImage, e.g.
 #   `.#nix-image-container` from the root of a checkout. The launcher
@@ -70,7 +70,7 @@
 # shellcheck disable=SC2016
 set -o errexit -o nounset -o pipefail
 
-launcher_file="$(dirname "${BASH_SOURCE[0]}")/../launcher.sh"
+launcher_file="$(dirname "${BASH_SOURCE[0]}")/../launcher/devjail.py"
 if [[ ${1:-} == --launcher && $# -ge 2 ]]; then
     launcher_file="$2"
     shift 2

@@ -24,14 +24,19 @@ let
 
     image = devjail.lib.mkNixImage { homeConfiguration = plainHome; };
 
+    # The launcher as it's installed, for the suites without a stand-in for a
+    # program the package brings along.
+    packagedLauncher = pkgs.lib.getExe devjail.packages.${pkgs.stdenv.hostPlatform.system}.devjail;
+
     # The devjail folder with the shebangs made to work in nix's sandbox,
     # which has no /usr/bin/env: the suites run the launcher as a program, so
-    # they can take any, and the stand-ins are programs too. From its source
-    # and not the package, whose own lsattr would go before the stand-in.
-    testedFolder = pkgs.runCommand "devjail-tested-folder" { } ''
+    # they can take any, and the stand-ins are programs too. launcher-test.sh
+    # takes the launcher from here and not the package, whose own lsattr would
+    # go before the stand-in.
+    testedFolder = pkgs.runCommand "devjail-tested-folder" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         cp --recursive ${../.} "$out"
         chmod --recursive u+w "$out"
-        patchShebangs --build "$out/launcher.sh" "$out/tests/stand-ins"
+        patchShebangs --build "$out/launcher/devjail.py" "$out/tests/stand-ins"
     '';
 in
 {
@@ -78,7 +83,7 @@ in
                 ];
             }
             ''
-                bash ${testedFolder}/tests/host-shell-test.sh
+                bash ${testedFolder}/tests/host-shell-test.sh ${packagedLauncher}
                 touch "$out"
             '';
 
@@ -89,13 +94,11 @@ in
     push =
         pkgs.runCommand "devjail-push-check"
             {
-                nativeBuildInputs = [
-                    pkgs.git
-                    pkgs.less
-                ];
+                # For the suite itself; the launcher has its own.
+                nativeBuildInputs = [ pkgs.git ];
             }
             ''
-                bash ${testedFolder}/tests/push-test.sh
+                bash ${testedFolder}/tests/push-test.sh ${packagedLauncher}
                 touch "$out"
             '';
 
@@ -116,17 +119,18 @@ in
                 touch "$out"
             '';
 
-    # The modules of the launcher's port to Python, for what the suites can't
-    # check while they take launcher.sh too (tests/unit_test.py). Python by its
-    # options here, as nix's sandbox has no /usr/bin/env for the first line.
+    # The launcher's modules, for what the suites can't check from the outside
+    # (tests/unit_test.py). Python by its options here, as nix's sandbox has no
+    # /usr/bin/env for the first line.
     unit = pkgs.runCommand "devjail-unit-check" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         python3 -ISBuXutf8 ${../.}/tests/unit_test.py
         touch "$out"
     '';
 
-    # The launcher's EXIT trap, with stand-ins for podman and tmux, ended
-    # normally, by die and by signals (tests/exit-test.sh says what it
-    # checks).
+    # The EXIT trap of launcher.sh, the bash the Python replaced, which goes
+    # after some days of use (step 4.8 in docs/devjail.md). With stand-ins for
+    # podman and tmux, ended normally, by die and by signals
+    # (tests/exit-test.sh says what it checks).
     exit = pkgs.runCommand "devjail-exit-check" { } ''
         bash ${testedFolder}/tests/exit-test.sh
         touch "$out"

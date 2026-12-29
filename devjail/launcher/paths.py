@@ -36,6 +36,11 @@ def guard_path() -> str:
     return f"{os.path.dirname(launcher_folder())}/host-shell.bash"
 
 
+def tools_folder() -> str:
+    """The programs the package brings along; not there in the checkout."""
+    return f"{os.path.dirname(launcher_folder())}/tools"
+
+
 def expand_home(path: str) -> str:
     """Puts the home folder in place of a leading ~."""
     return home_folder() + path[1:] if path.startswith("~") else path

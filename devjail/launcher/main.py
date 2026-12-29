@@ -1,8 +1,7 @@
 """devjail's subcommands: which module runs each, and the exit status.
 
-A port of launcher.sh, which is still the one in use (step 4.8 in
-docs/devjail.md). `devjail --help` says what each command does
-(command_line.py), "The launcher" in devjail/README.md how and why.
+`devjail --help` says what each command does (command_line.py), "The launcher"
+in devjail/README.md how and why.
 
 Files, outside any checkout, so no box can write them:
   ~/.config/devjail/settings.json      the settings (settings.py)
@@ -15,6 +14,7 @@ Files, outside any checkout, so no box can write them:
 """
 
 import argparse
+import os
 
 import paths
 from command_line import parse_arguments
@@ -46,6 +46,7 @@ def _run_with_messages(options: argparse.Namespace) -> int:
     import signals
 
     console.set_up_messages()
+    _use_packaged_tools()
     try:
         exit_status = _run_subcommand(options)
     # OSError: what the system refuses, such as a settings file without read
@@ -61,6 +62,17 @@ def _run_with_messages(options: argparse.Namespace) -> int:
 
         push.wait_for_enter()
     return exit_status
+
+
+def _use_packaged_tools() -> None:
+    """Puts the package's own git, less and the like ahead on PATH.
+
+    The package has them in a folder beside the modules (launcher.nix); from
+    the checkout there's none, and the host's are used.
+    """
+    tools_folder = paths.tools_folder()
+    if os.path.isdir(tools_folder):
+        os.environ["PATH"] = f"{tools_folder}:{os.environ.get('PATH', os.defpath)}"
 
 
 def _let_ctrl_c_end_the_launcher() -> None:

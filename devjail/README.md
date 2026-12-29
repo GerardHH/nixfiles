@@ -755,17 +755,16 @@ what's committed in the box is there for the host at once.
 | An ssh agent of its own, one limited key    | `ssh-add -c` asks per use, `-h` ties the key to one host, a deploy key to one repository. ssh becomes a second way out, past the proxy's log. | Middle, a prompt each time |
 | **A tmux popup on the host** (built)        | None: no key, socket or request path in the box.                                                                                              | High: one key, same window |
 
-The popup (built 2026-12-22, `devjail push` and `devjail popup` in
-`launcher.sh`): the box runs in a pane of the host's tmux, and while a shell of
-the box runs there the launcher marks that pane with the checkout
-(`@devjail_checkout`, a pane option), and unmarks it however the launcher ends,
-Ctrl+C and a closed pane included ([The launcher](#the-launcher), step 8). A
-binding in the host's tmux reads the mark and opens `tmux display-popup` running
-`devjail push` on the host, with the host's keys; in a pane without the mark it
-says there's no box. The popup closes on Enter once the push is done. The agent
-can't press the key or set the mark, as it has no way to the host's tmux. In
-nixfiles the binding is `M-g` in `config/tmux/tmux.conf`, elsewhere one line to
-add by hand:
+The popup (built 2026-12-22, `devjail push` and `devjail popup`): the box runs
+in a pane of the host's tmux, and while a shell of the box runs there the
+launcher marks that pane with the checkout (`@devjail_checkout`, a pane option),
+and unmarks it however the launcher ends, Ctrl+C and a closed pane included
+([The launcher](#the-launcher), step 8). A binding in the host's tmux reads the
+mark and opens `tmux display-popup` running `devjail push` on the host, with the
+host's keys; in a pane without the mark it says there's no box. The popup closes
+on Enter once the push is done. The agent can't press the key or set the mark,
+as it has no way to the host's tmux. In nixfiles the binding is `M-g` in
+`config/tmux/tmux.conf`, elsewhere one line to add by hand:
 `bind -n M-g run-shell -b 'devjail popup "#{client_name}" "#{pane_id}"'`.
 `devjail push` also works in a host shell in the checkout.
 
@@ -815,8 +814,8 @@ What `devjail push` does, taking nothing the box can fake:
 - Runs git with the guard's settings, read from `host-shell.bash`: no hooks, no
   submodules. When the commits move a submodule it warns that the submodule's
   commit must be on its remote first, as it doesn't push submodules.
-- _Tested_ by `tests/push-test.sh` (2026-12-22), without tmux. The tmux side is
-  _to try_ on the host ("To try" 5).
+- _Tested_ by `tests/push-test.sh` (2026-12-22), without tmux, and by hand on
+  the host, the popup too (2026-12-23; the Python, 2026-12-29).
 - Not yet: signing (below), Git LFS and submodules. A race left:
   between its checks and git's writes the box could swap a folder in `.git`
   for a symlink, timed just so.
@@ -1022,21 +1021,24 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `devjail.home`, `devjail.activation-package` and `devjail.nix` (the
     store paths of the two, for `activate` and the `PATH` it needs).
   - `checks.x86_64-linux` (`tests/checks.nix`), see Tests below.
-  - `packages.x86_64-linux.devjail` (`launcher.sh`, `launcher.nix`; built
-    2026-12-20): the launcher, as `writeShellApplication` (which runs shellcheck
-    at the build), with its tools on its `PATH` (jq, git, `lsattr`); podman and
-    nix stay the host's own. Its port to Python is in `launcher/`, not packaged
-    yet (2026-12-29; step 4.8 of [`docs/devjail.md`](../docs/devjail.md#plan)).
-    `devjail.py` is the program, `command_line.py` its arguments and help
-    (argparse), `main.py` runs the subcommand, then a module per part:
-    `start.py` enters a box, `new_box.py` sets one up, `shell.py` runs the
-    shell, `leaving.py` and `exit_watch.py` see to the way out. `push.py` asks
-    and pushes, with `push_checks.py` for what it refuses, `push_plan.py` for
-    what goes where, `push_views.py` for what it shows and `host_git.py` for the
-    git it runs; the popup is in `tmux.py`. The program's first line has Python
-    take nothing from the checkout it starts in, which the box can write (`-I`),
-    nor any package beside the standard library (`-S`). Without `-I` it refuses
-    to run. `pyproject.toml` has the settings of black, ruff, mypy and pyright.
+  - `packages.x86_64-linux.devjail` (`launcher/`, `launcher.nix`; built
+    2026-12-20 in bash, in Python since 2026-12-29): the launcher, linted and
+    type-checked at the build (ruff, mypy). The package has the programs it
+    needs (git, less, `lsattr`, `chattr`, `du`, `rm`) in a folder beside the
+    modules, which the launcher puts on its own `PATH`; a wrapper would be
+    skipped by the popup, which starts `devjail.py` itself. podman and nix stay
+    the host's own. `launcher.sh`, the bash it was, stays for some days of use
+    (step 4.8 of [`docs/devjail.md`](../docs/devjail.md#plan)). `devjail.py` is
+    the program, `command_line.py` its arguments and help (argparse), `main.py`
+    runs the subcommand, then a module per part: `start.py` enters a box,
+    `new_box.py` sets one up, `shell.py` runs the shell, `leaving.py` and
+    `exit_watch.py` see to the way out. `push.py` asks and pushes, with
+    `push_checks.py` for what it refuses, `push_plan.py` for what goes where,
+    `push_views.py` for what it shows and `host_git.py` for the git it runs; the
+    popup is in `tmux.py`. The program's first line has Python take nothing from
+    the checkout it starts in, which the box can write (`-I`), nor any package
+    beside the standard library (`-S`). Without `-I` it refuses to run.
+    `pyproject.toml` has the settings of black, ruff, mypy and pyright.
   - `homeModules.host` (`host-module.nix`, 2026-12-20): the host's side.
     `devjail.enable` puts the launcher on `PATH`; `devjail.nixImage` (the
     flake installable of the boxes' `/nix` image, evaluated at each start),
@@ -1073,12 +1075,12 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `nix-image-container` builds the stream script of the container profile's
     image. Evaluated outside nix's daemon and checked against the container
     image's outputs in the store (2026-12-19); the build is to run on the host.
-    `devjail-push` (2026-12-22) runs `tests/push-test.sh`: `devjail push`
-    against a bare repository as the remote, with a new branch, a fast-forward,
-    "n" and "y", nothing to push; an amend, a rebase and someone else's push,
-    which "p" doesn't push and "P" does, a remote that moves before "P" (the
-    lease refuses) and an amended default branch (a warning, then the same
-    keys); hooks and a planted submodule's config don't run; replace refs,
+    `devjail-push` (2026-12-22) runs `tests/push-test.sh` on the package:
+    `devjail push` against a bare repository as the remote, with a new branch, a
+    fast-forward, "n" and "y", nothing to push; an amend, a rebase and someone
+    else's push, which "p" doesn't push and "P" does, a remote that moves before
+    "P" (the lease refuses) and an amended default branch (a warning, then the
+    same keys); hooks and a planted submodule's config don't run; replace refs,
     `.mailmap` and escape codes in a message don't change what's shown; a
     detached HEAD, a symlink in `.git`, alternates with an entry (shown), a
     shallow file, Git LFS and a remote only in `.git/remotes` are refused, while
@@ -1092,49 +1094,49 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     stop runs, the scratch log goes, and the exit status stays; with nothing to
     undo, nothing runs. 11 checks, all passed outside nix's sandbox
     (2026-12-22). `devjail-host-shell` (2026-12-20) runs
-    `tests/host-shell-test.sh`, the host's side of the planted-repository
-    defence against a canary, with bash and git only: without the guard both
-    layouts fire (so the canary works), `safe.bareRepository=explicit` stops
-    only the bare one, with the guard neither fires from any folder below them,
-    also in a real interactive bash; the pin clears outside the checkout, keeps
-    a `GIT_DIR` the user set, clears an inherited one, keeps the exit status,
-    takes the innermost listed checkout and goes by the real path; a planted
-    submodule fires through `status` and `diff` without the guard and with the
-    pin alone, and stays quiet with the guard, while a moved submodule commit
-    still shows; the settings go after entries the user set, are taken off
-    outside the checkout (also in a shell that inherited them), and the guard
-    adds itself once; `devjail init bash` prints the guard, and an interactive
-    bash loading it that way pins too. 43 checks, all passed outside nix's
-    sandbox (2026-12-28); run by hand with `devjail/tests/host-shell-test.sh`.
-    The launcher's scan, which it also tested until then, moved to
-    `launcher-test.sh`. `devjail-launcher` (2026-12-28) runs
-    `tests/launcher-test.sh`: the whole launcher from the outside, by its
-    command line, its messages and what it asks of `podman`, `nix`, `sudo`,
-    `chattr`, `lsattr` and `tmux`, which are stand-ins (`tests/stand-ins/`). The
-    stand-in podman runs the box's commands for real, in sessions of their own
-    but without walls, so shells, signals and the exit watch are real too. It
-    checks the refusals before any box; `lock`, `unlock` and `remove`; the exact
-    `podman run` arguments and the box's name, also for a path with an `é`; the
-    memory limit from the settings; what `activate` and the self-check stop; a
-    command's arguments, input, output and status; joining, and the last one
-    out; a closed pane, a SIGKILL and a Ctrl+C, alone and beside another shell;
-    the scan; the pane's mark and the popup. 129 checks, all passed outside
-    nix's sandbox (2026-12-28), in about 20 s. Against 23 copies of the launcher
-    with one thing broken in each, it failed every time. It knows nothing of how
-    the launcher is written, so the port to Python takes the same test. Added
-    since (2026-12-29): Python modules planted in the checkout aren't imported,
-    which a port without `-I` fails, and a signal during a shell unmarks the
-    pane. 143 checks, all passed outside nix's sandbox on both launchers
-    (2026-12-29). `devjail-unit` (2026-12-29) runs `tests/unit_test.py`: the
-    port's modules, where `launcher.sh`, which the suites take too, does
-    otherwise or can't be asked from the outside: `refusePaths` it can't read,
-    the names of boxes, which existing home volumes go by, a Ctrl+C a command
-    handles itself, leaving a box as `exit-test.sh` checks it for the bash, and
-    for `push` a guard file without settings it can use and a symlink very deep
-    in `.git`.
+    `tests/host-shell-test.sh` on the package, the host's side of the
+    planted-repository defence against a canary, with bash and git only: without
+    the guard both layouts fire (so the canary works),
+    `safe.bareRepository=explicit` stops only the bare one, with the guard
+    neither fires from any folder below them, also in a real interactive bash;
+    the pin clears outside the checkout, keeps a `GIT_DIR` the user set, clears
+    an inherited one, keeps the exit status, takes the innermost listed checkout
+    and goes by the real path; a planted submodule fires through `status` and
+    `diff` without the guard and with the pin alone, and stays quiet with the
+    guard, while a moved submodule commit still shows; the settings go after
+    entries the user set, are taken off outside the checkout (also in a shell
+    that inherited them), and the guard adds itself once; `devjail init bash`
+    prints the guard, and an interactive bash loading it that way pins too. 43
+    checks, all passed outside nix's sandbox (2026-12-28); run by hand with
+    `devjail/tests/host-shell-test.sh`. The launcher's scan, which it also
+    tested until then, moved to `launcher-test.sh`. `devjail-launcher`
+    (2026-12-28) runs `tests/launcher-test.sh`: the whole launcher from the
+    outside, by its command line, its messages and what it asks of `podman`,
+    `nix`, `sudo`, `chattr`, `lsattr` and `tmux`, which are stand-ins
+    (`tests/stand-ins/`). The stand-in podman runs the box's commands for real,
+    in sessions of their own but without walls, so shells, signals and the exit
+    watch are real too. It checks the refusals before any box; `lock`, `unlock`
+    and `remove`; the exact `podman run` arguments and the box's name, also for
+    a path with an `é`; the memory limit from the settings; what `activate` and
+    the self-check stop; a command's arguments, input, output and status;
+    joining, and the last one out; a closed pane, a SIGKILL and a Ctrl+C, alone
+    and beside another shell; the scan; the pane's mark and the popup. 129
+    checks, all passed outside nix's sandbox (2026-12-28), in about 20 s.
+    Against 23 copies of the launcher with one thing broken in each, it failed
+    every time. It knows nothing of how the launcher is written, so the port to
+    Python takes the same test. Added since (2026-12-29): Python modules planted
+    in the checkout aren't imported, which a port without `-I` fails, and a
+    signal during a shell unmarks the pane. 143 checks, all passed outside nix's
+    sandbox on both launchers (2026-12-29). `devjail-unit` (2026-12-29) runs
+    `tests/unit_test.py`: the launcher's modules, for what can't be asked from
+    the outside or what `launcher.sh`, which the suites take too, does
+    otherwise: `refusePaths` it can't read, the names of boxes, which existing
+    home volumes go by, a Ctrl+C a command handles itself, leaving a box as
+    `exit-test.sh` checks it for the bash, and for `push` a guard file without
+    settings it can use and a symlink very deep in `.git`.
   - The suites take the launcher to test as an argument, an executable file
-    (`image-test.sh` as `--launcher <file>`), by default `launcher.sh`
-    (2026-12-28). All but `exit-test.sh`, which cuts its section out of
+    (`image-test.sh` as `--launcher <file>`), by default `launcher/devjail.py`
+    (2026-12-29). All but `exit-test.sh`, which cuts its section out of
     `launcher.sh`.
   - `devjail/tests/image-test.sh <image installable> [command line…]` on the
     host tests an image in a real box, started by the launcher beside it
@@ -1190,9 +1192,9 @@ folder of its own, and nixfiles uses it only the way a stranger would.
 ### The launcher
 
 What `devjail` does, in order (step 4.4). A first, simple version is built
-(2026-12-20, `launcher.sh`): one `/nix` image for every box, no project
-settings, the default network and podman's seccomp profile. What it doesn't do
-yet is marked _not yet_ below.
+(2026-12-20): one `/nix` image for every box, no project settings, the default
+network and podman's seccomp profile. What it doesn't do yet is marked _not yet_
+below.
 
 1. **Find the project:** the real path of the current directory's checkout.
    It refuses `/`, the home directory and anything at or below a path in

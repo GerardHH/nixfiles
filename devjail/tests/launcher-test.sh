@@ -27,12 +27,12 @@
 # Usage:
 #   launcher-test.sh [launcher]
 #
-#   The launcher is an executable file; by default launcher.sh in the folder
-#   above this one. One that runs from its source: the package puts its own
-#   lsattr and chattr before the stand-ins. Needs bash, git, jq, coreutils,
-#   findutils, grep, sed and util-linux (setsid, script); no podman, network or
-#   root, and won't work as root, for whom nothing is read-only. Runs as
-#   devjail's flake check devjail-launcher too (tests/checks.nix).
+#   The launcher is an executable file; by default launcher/devjail.py in
+#   the folder above this one. One that runs from its source: the package puts
+#   its own lsattr and chattr before the stand-ins. Needs Python, bash, git, jq,
+#   coreutils, findutils, grep, sed and util-linux (setsid, script); no podman,
+#   network or root, and won't work as root, for whom nothing is read-only. Runs
+#   as devjail's flake check devjail-launcher too (tests/checks.nix).
 #
 # Environment:
 #   TMPDIR - where its scratch files go, removed at the exit.
@@ -54,7 +54,7 @@ if (($# > 1)); then
     exit 2
 fi
 tests_folder="$(realpath "$(dirname "${BASH_SOURCE[0]}")")"
-launcher_file="$(realpath "${1:-${tests_folder}/../launcher.sh}")"
+launcher_file="$(realpath "${1:-${tests_folder}/../launcher/devjail.py}")"
 
 # No launcher here may wait for input that isn't meant for it.
 exec </dev/null
@@ -809,7 +809,7 @@ unset TMUX TMUX_PANE
 
 # --- remove ---------------------------------------------------------------------
 
-# With 1 from launcher.sh, and 2, wrong usage, from the port.
+# With 2, wrong usage, and from launcher.sh with 1.
 for wrong_arguments in "" "--yes" "--yes one two" "--y ${main_checkout}"; do
     # shellcheck disable=SC2086 # one argument a word
     run_launcher "${main_checkout}" remove ${wrong_arguments}
