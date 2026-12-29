@@ -126,13 +126,13 @@ Next the launcher's port from bash to Python (step 4.8 in `docs/devjail.md`,
 with its order and what "done" means; decided 2026-12-28). Its first part, a
 wider net of tests while the launcher is still bash, is done and passes on the
 host (2026-12-28). Of the port itself, in `devjail/launcher/` beside
-`launcher.sh`, all but `push` and `popup` is done (2026-12-29); left of it on
-the host: `image-test.sh --launcher` with the port (the command is there). Next
-`push` and `popup`; after the port, the gaps the tests and the port found (part
-4 there). Then the proxy (step 6; Squid, not one we write), then seccomp (step
-5), then the nixfiles box (step 7), in that order (decided 2026-12-23). One
-machine, on the `lely` profile, whose switch is impure, so the nixfiles box
-waits for the proxy; what it needs is listed under step 7 in `docs/devjail.md`.
+`launcher.sh`, all but `push` and `popup` is done, and passes on the host
+(2026-12-29). Next `push` and `popup`; after the port, the gaps the tests and
+the port found (part 4 there). Then the proxy (step 6; Squid, not one we write),
+then seccomp (step 5), then the nixfiles box (step 7), in that order (decided
+2026-12-23). One machine, on the `lely` profile, whose switch is impure, so the
+nixfiles box waits for the proxy; what it needs is listed under step 7 in
+`docs/devjail.md`.
 
 ## Next
 
@@ -742,7 +742,7 @@ helps nix programs. Find where `LANG` comes from (image `ENV`, devcontainer.json
 `containerEnv`/`remoteEnv`), then e.g. `--remote-env LANG=C.UTF-8` in
 `bin/nix-devcontainer.sh`.
 
-### 2026-10-05 · git-conflict.nvim breaks on nvim 0.12
+### 2026-12-29 · git-conflict.nvim breaks on nvim 0.12
 
 Opening a file with merge conflicts errors in nvim:
 `git-conflict.lua:655: attempt to call field 'disable' (a nil value)`, from the
@@ -761,6 +761,11 @@ ourselves from those two autocmds with
 `vim.diagnostic.enable(false, { bufnr = … })` and
 `vim.diagnostic.enable(true, { bufnr = … })`, or find a maintained fork. Check
 that diagnostics come back after the last conflict is resolved.
+
+A second error, which a fork has to fix too (found 2026-12-29): with another
+window focused (a split, a list) while a conflict file is visible,
+`git-conflict.lua:267: Invalid 'end_row': out of range`. `highlight_conflicts`
+marks the current buffer instead of the one it parsed.
 
 ### 2026-10-08 · Log podman in to the work registry
 
@@ -826,59 +831,29 @@ gitlab.nvim first; check whether it's self-hosted. Tokens: same question as
 "Copilot CLI in the container" (sops through `nixfiles-secrets`), plus
 `gh`/`glab auth`; commenting through GitLab's API needs the `api` scope.
 
-### 2026-11-14 · Lists of results in trouble.nvim
+### 2026-12-29 · Lists of results in trouble.nvim
 
-Decided: trouble everywhere a list is to work through. It's installed
-(`config/nvim/lua/plugins/trouble.lua`) and shows the agent's changes
-(`<leader>ar`); next are the LSP results (references first), then diagnostics.
-What's below was the comparison; trim it as the lists move.
+Decided: trouble everywhere a list is to work through; fzf-lua stays for picking
+one thing (files, buffers, help, symbols, code actions). Built (2026-12-29):
+nvim-bqf is gone, and `config/nvim/lua/plugins/trouble.lua` has diagnostics
+(`<leader>ld`, `<leader>lD`), the finder (`<leader>lf`), `grr`, `gri`, `grt`,
+the quickfix and location lists (`<leader>qf`, `<leader>ql`), and `<leader>qq`,
+which hides the list or brings the last one back; `<Esc>` hides it from inside.
+todo-comments (`<leader>vt`), git-conflict's list and fzf-lua's multiple
+selection open in trouble too. Left:
 
-Where the result is a list to work through (references, diagnostics, grep hits),
-show it as a list that stays open, and keep fzf-lua for picking one thing
-(files, buffers, help, keymaps, commands). Now in
-`config/nvim/lua/plugins/fzf.lua`: `<leader>lf` (`FzfLua lsp_finder`, references
-and the like), `<leader>ld`/`<leader>lD` (diagnostics),
-`<leader>fs`/`<leader>fc` (grep). Already on quickfix: `<leader>Cd`
-(diagnostics, in `nvim-bqf.lua`), `<leader>vt` (todo-comments), and nvim's own
-defaults `grr` (references), `gri` (implementations) and `gO` (document symbols,
-location list). Ways in: plain `vim.lsp.buf.references()` and friends (their
-`on_list` option sends results anywhere), `:grep` with ripgrep as `grepprg`, or
-keep fzf-lua and send its results on (it has actions to send the selection to
-quickfix or to trouble; check the keys).
-
-Where the list lives, to compare:
-
-- Plain quickfix with nvim-bqf, as now (`nvim-bqf.lua`: preview window, fzf
-  filter). `:colder`/`:cnewer` bring back earlier lists, `:packadd cfilter`
-  gives `:Cfilter` to narrow one. The quickfix list is also what `:cdo`,
-  `:cfile` and `:Gitsigns setqflist` use. nvim-bqf's preview pops up as a
-  float, which I found annoying in the agent review; trouble previews in
-  the main window instead.
-- quicker.nvim (stevearc): a better quickfix buffer, not a new list. Edit the
-  lines and `:w` writes them back to the files (rename or fix across all
-  hits), expand and collapse context lines around an entry (keys of our own,
-  its README uses `>`/`<`), aligned columns with highlighted code. Check
-  whether it works beside nvim-bqf (both take over the qf window) or which to
-  keep.
-- trouble.nvim (folke, v3): its own list window beside quickfix, grouped per
-  file as a tree, with preview, follow-cursor and refresh as you edit.
-  Modes quickfix lacks: `lsp` (definitions, references, implementations and
-  type definitions in one, like `lsp_finder`), `lsp_incoming_calls` and
-  `lsp_outgoing_calls` (call hierarchy as a tree), `symbols` (document
-  outline, in place of `gO`), `diagnostics` filtered per buffer or severity.
-  It can show the quickfix and location lists too (`qflist`, `loclist`).
-  Catppuccin's `lsp_trouble = true` is already on in `catppuccin.lua`.
-  Downside: a second list with its own keys; quickfix stays for `:cdo` and
-  the like.
-- Open: whether quickfix keeps a role beside trouble (`:cdo`, editing hits
-  with quicker), and whether nvim-bqf stays at all.
-- More to look at: glance.nvim (references and definitions in a VSCode-like
-  peek float, editable in place; check it's maintained), and outline plugins
-  (aerial.nvim, outline.nvim) if trouble's `symbols` falls short.
-
-Keys to the layers in `README.md` and the groups in `which-key.lua` (`<leader>C`
-is Quickfix, `<leader>l` LSP); trouble's keys go under one of those, not a group
-of its own.
+- Switch, then use it for a while.
+- Grep hits (`<leader>fs`, `<leader>fc`) are still picked in fzf-lua; marking
+  several and pressing `<CR>` sends them to trouble. Enough, or a list right
+  away?
+- `gO` (document symbols) still opens the location list window. trouble's
+  `symbols` mode could take it, or an outline plugin (aerial.nvim,
+  outline.nvim) if that falls short.
+- Whether the plain quickfix window keeps a role: `:cdo` and `:colder` work on
+  the list without it. quicker.nvim (stevearc) would make it editable: change
+  the lines and `:w` writes them back to the files, for a fix across all hits.
+- glance.nvim: references and definitions in a VSCode-like peek float,
+  editable in place; check it's maintained.
 
 ## Later
 

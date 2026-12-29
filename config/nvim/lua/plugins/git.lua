@@ -14,6 +14,7 @@ return {
         opts = {
             default_mappings = false, -- Disable buffer local mappings
             disable_diagnostics = true, -- Disable diagnostics during a conflict
+            list_opener = "Trouble qflist open", -- For `:GitConflictListQf`, instead of the quickfix window
         },
         config = function(pkg, opts)
             require(pkg.main).setup(opts)

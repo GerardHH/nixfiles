@@ -25,16 +25,20 @@ return {
         { "<leader>fr", "<CMD>FzfLua resume<CR>", desc = "FZF resume" },
         { "<leader>fs", "<CMD>FzfLua live_grep<CR>", desc = "FZF string" },
         { "<leader>ft", "<CMD>FzfLua help_tags<CR>", desc = "FZF help tags" },
-        -- LSP
-        { "<leader>lD", "<CMD>FzfLua lsp_workspace_diagnostics<CR>", desc = "LSP workspace diagnostics (fzf)" },
+        -- LSP: what picks one thing. Lists to work through (diagnostics,
+        -- references) are trouble's (trouble.lua).
         { "<leader>lS", "<CMD>FzfLua lsp_document_symbols<CR>", desc = "LSP document symbols (fzf)" },
         { "<leader>la", "<CMD>FzfLua lsp_code_actions<CR>", desc = "LSP code action (fzf)" },
-        { "<leader>ld", "<CMD>FzfLua lsp_document_diagnostics<CR>", desc = "LSP document diagnostics (fzf)" },
-        { "<leader>lf", "<CMD>FzfLua lsp_finder<CR>", desc = "LSP find all locations (fzf)" },
         { "<leader>lw", "<CMD>FzfLua lsp_workspace_symbols<CR>", desc = "LSP workspace symbols (fzf)" },
     },
     opts = {
         "telescope",
+        defaults = {
+            -- Where a multiple selection goes (`<CR>` with several entries
+            -- marked, `<M-q>`), instead of the quickfix window.
+            copen = "Trouble qflist open",
+            lopen = "Trouble loclist open",
+        },
         lsp = {
             async_or_timeout = 3000, -- Make lsp request synchronous so they play nice with null-ls
         },

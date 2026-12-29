@@ -3,7 +3,7 @@ return {
     dependencies = { "nvim-lua/plenary.nvim" },
     lazy = false,
     keys = {
-        { "<leader>vt", "<CMD>TodoQuickFix<CR>", desc = "View todo-comments" },
+        { "<leader>vt", "<CMD>Trouble todo toggle<CR>", desc = "View todo-comments" },
     },
     opts = {
         highlight = {

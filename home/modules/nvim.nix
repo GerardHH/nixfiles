@@ -88,7 +88,6 @@ let
         "none-ls.nvim" = none-ls-nvim;
         "nui.nvim" = nui-nvim;
         nvim-autopairs = nvim-autopairs;
-        nvim-bqf = nvim-bqf;
         nvim-dap = nvim-dap;
         nvim-dap-ui = nvim-dap-ui;
         nvim-dap-virtual-text = nvim-dap-virtual-text;
