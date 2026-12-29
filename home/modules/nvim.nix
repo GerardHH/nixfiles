@@ -80,7 +80,6 @@ let
         "lualine.nvim" = lualine-nvim;
         "mini.files" = mini-files;
         "mini.operators" = mini-operators;
-        "mini.pairs" = mini-pairs;
         "mini.splitjoin" = mini-splitjoin;
         "mini.trailspace" = mini-trailspace;
         neotest = neotest;
@@ -88,6 +87,7 @@ let
         "noice.nvim" = noice-nvim;
         "none-ls.nvim" = none-ls-nvim;
         "nui.nvim" = nui-nvim;
+        nvim-autopairs = nvim-autopairs;
         nvim-bqf = nvim-bqf;
         nvim-dap = nvim-dap;
         nvim-dap-ui = nvim-dap-ui;

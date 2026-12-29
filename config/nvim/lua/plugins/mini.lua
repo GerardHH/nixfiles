@@ -46,27 +46,6 @@ return {
         },
     },
     {
-        "echasnovski/mini.pairs",
-        lazy = true,
-        keys = {
-            { "(", mode = "i", desc = "Auto close pair (mini.pairs)" },
-            { "[", mode = "i", desc = "Auto close pair (mini.pairs)" },
-            { "{", mode = "i", desc = "Auto close pair (mini.pairs)" },
-            { ")", mode = "i", desc = "Skip over if paired (mini.pairs)" },
-            { "]", mode = "i", desc = "Skip over if paired (mini.pairs)" },
-            { "}", mode = "i", desc = "Skip over if paired (mini.pairs)" },
-            { '"', mode = "i", desc = "Auto close pair & skip over if paired (mini.pairs)" },
-            { "'", mode = "i", desc = "Auto close pair & skip over if paired (mini.pairs)" },
-            { "`", mode = "i", desc = "Auto close pair & skip over if paired (mini.pairs)" },
-        },
-        opts = {
-            mappings = {
-                -- Skip the '`' pair if there are already '``'
-                ["`"] = { action = "closeopen", pair = "``", neigh_pattern = "^[^\\`]", register = { cr = false } },
-            },
-        },
-    },
-    {
         "echasnovski/mini.splitjoin",
         lazy = true,
         keys = {
