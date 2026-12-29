@@ -14,7 +14,7 @@
 --
 -- While the quickfix list exists, moving the cursor onto one of its changes
 -- in a buffer makes that entry the current one, so `:cnext` and the quickfix
--- window carry on from where I am, not from where I last jumped from the list.
+-- window carry on from the cursor, not from the last entry jumped to.
 --
 -- Known issues: see README.md.
 local M = {}
@@ -29,7 +29,7 @@ M.notes_file = ".agent-notes.md"
 -- first fill.
 local agent_list_id = nil
 
--- Makes the entry whose lines hold the cursor the current entry of our list.
+-- Makes the entry whose lines hold the cursor the current entry of that list.
 -- Leaves the list alone when the cursor is on no change of it, so stepping
 -- outside a hunk doesn't lose the place.
 local function select_entry_under_cursor()
@@ -381,9 +381,9 @@ function M.collect()
         end
     end
 
-    -- This round's changes first, so a new round starts with what I haven't
-    -- seen; within each group by path, then by line, as git sorts (untracked
-    -- files came last, after the diff's own order).
+    -- This round's changes first, so a new round starts with what hasn't been
+    -- seen yet; within each group by path, then by line, as git sorts
+    -- (untracked files came last, after the diff's own order).
     table.sort(change_entries, function(left_entry, right_entry)
         if (left_entry.new or false) ~= (right_entry.new or false) then return left_entry.new == true end
         if left_entry.path ~= right_entry.path then return left_entry.path < right_entry.path end
@@ -576,7 +576,7 @@ end
 local function is_valid_window(window) return window ~= nil and vim.api.nvim_win_is_valid(window) end
 
 -- A window showing a file, not a float (trouble's preview is passed in
--- explicitly) and not our index window.
+-- explicitly) and not the review's index window.
 local function is_file_window(window)
     if not is_valid_window(window) or window == review.index_window then return false end
     if vim.api.nvim_win_get_config(window).relative ~= "" then return false end
@@ -741,8 +741,8 @@ end
 
 -- Watching the notes file: the agent rewrites it at the end of every turn,
 -- so a change to it means a round is done and the list is worth refreshing,
--- even while I stay in nvim and nothing else fires (no focus change, and
--- gitsigns sees only loaded buffers). Watching every file the agent writes
+-- even while nothing else fires (nvim keeps the focus, and gitsigns sees only
+-- loaded buffers). Watching every file the agent writes
 -- instead would refresh mid-turn, with hunks whose notes aren't written yet.
 local notes_watch = { handle = nil, timer = nil, repository_root = nil }
 

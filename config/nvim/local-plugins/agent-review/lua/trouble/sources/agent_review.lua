@@ -41,7 +41,7 @@ M.config = {
                 { event = "User", pattern = "AgentReviewNotesChanged" },
             },
             -- This round's changes and the earlier ones apart, each grouped by
-            -- file: what I haven't seen comes first.
+            -- file: what hasn't been seen yet comes first.
             groups = {
                 { "round", format = "{round}" },
                 { "filename", format = "{file_icon} {filename} {count}" },
@@ -83,10 +83,10 @@ M.config = {
 
 -- Buffers during a review. The preview loads files into real buffers (for
 -- highlighting and gitsigns), and trouble lists them, so they'd pile up
--- among my buffers. Files I only previewed get unloaded and unlisted again,
--- back to how bufadd leaves them, once the preview moves to another file or
--- the list closes. Kept: buffers loaded before the review, ones I entered
--- (jumped to), and modified or visible ones.
+-- among the user's buffers. Files that were only previewed get unloaded and
+-- unlisted again, back to how bufadd leaves them, once the preview moves to
+-- another file or the list closes. Kept: buffers loaded before the review,
+-- ones the user entered (jumped to), and modified or visible ones.
 local review_buffers = {
     -- Whether a review is on; set by the first get(), cleared on close.
     active = false,
@@ -98,7 +98,7 @@ local review_buffers = {
 local function release_preview_buffers(keep_buffer)
     for buffer_number in pairs(review_buffers.preview_loaded) do
         if not vim.api.nvim_buf_is_valid(buffer_number) or review_buffers.entered[buffer_number] then
-            -- Gone, or mine now: stop tracking it.
+            -- Gone, or entered by the user: stop tracking it.
             review_buffers.preview_loaded[buffer_number] = nil
         elseif
             buffer_number ~= keep_buffer
@@ -120,7 +120,7 @@ local function start_review_buffers()
     for _, buffer_number in ipairs(vim.api.nvim_list_bufs()) do
         if vim.api.nvim_buf_is_loaded(buffer_number) then review_buffers.loaded_before[buffer_number] = true end
     end
-    -- I went into the file myself when it's entered in a normal window:
+    -- Only a file entered in a normal window was entered by the user:
     -- loading it for the preview fires BufEnter too, but in nvim's hidden
     -- autocmd window (win_gettype "autocmd"), and the preview is a float.
     vim.api.nvim_create_autocmd("BufEnter", {

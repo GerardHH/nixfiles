@@ -29,7 +29,7 @@
         # nvim plugins that nixpkgs lacks. home/modules/nvim.nix builds them with
         # buildVimPlugin next to the ones it takes from nixpkgs-unstable; these are
         # sources only, so `flake = false` keeps their own flakes (if any) out of
-        # our lock file. `nix-update.sh` moves them along with everything else.
+        # flake.lock. `nix-update.sh` moves them along with everything else.
         agentic-nvim = {
             url = "github:carlos-algms/agentic.nvim";
             flake = false;

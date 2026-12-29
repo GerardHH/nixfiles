@@ -1,25 +1,25 @@
 # agentic.nvim wishlist
 
-Things we'd like agentic.nvim (carlos-algms/agentic.nvim) to do, to raise with
-its author, and for each what we do ourselves in the meantime and what would
-stay ours if upstream says no. Parked on 2026-12-13 as a side quest; check
-upstream before picking it up again (next section), as newer versions may
-already cover some of it.
+Wishes for agentic.nvim (carlos-algms/agentic.nvim), to raise with its author,
+and for each what the config here does in the meantime and what it keeps if
+upstream says no. Parked on 2026-12-13 as a side quest; check upstream before
+picking it up again (next section), as newer versions may already cover some of
+it.
 
 Findings are from agentic at commit `4750d6c` (2026-11-08, upstream's newest on
-2026-12-13) and claude-agent-acp 0.36.1. Our config for agentic is
+2026-12-13) and claude-agent-acp 0.36.1. The config for agentic is
 `config/nvim/lua/plugins/agentic.lua`.
 
 ## Before picking this up again
 
-- Which agentic we run: the `agentic-nvim` input's `rev` in `flake.lock`
+- The agentic in use: the `agentic-nvim` input's `rev` in `flake.lock`
   (`bin/nix-update.sh` moves it to upstream's newest). Compare it with
   upstream's commits since `4750d6c`, and read what changed in session handling
   (`session_manager.lua`, `session_registry.lua`, `session_navigation.lua`) and
   the window layout (`ui/widget_layout.lua`).
 - Search upstream's issues, pull requests and discussions for each wish; one
   may have been asked or built since.
-- Check that the internals our config relies on still exist (listed under each
+- Check that the internals the config relies on still exist (listed under each
   wish). A renamed function errors; a renamed field may fail silently.
 - How to raise things, from agentic's `CONTRIBUTING.md`: bug fixes may go
   straight to a pull request; a new user-facing feature, config option or
@@ -32,9 +32,10 @@ Findings are from agentic at commit `4750d6c` (2026-11-08, upstream's newest on
 ## Overview
 
 "Upstream" is where each wish stands there: update it with the link once posted.
-"Ours" is what we keep in our config, now and if upstream says no.
+"Config now" is what the config has for it today, "If declined" what it keeps if
+upstream says no.
 
-| Wish                | Kind    | Upstream     | Ours now             | Ours if declined   |
+| Wish                | Kind    | Upstream     | Config now           | If declined        |
 | ------------------- | ------- | ------------ | -------------------- | ------------------ |
 | 1. Session status   | feature | not asked    | the notice (431c8a4) | build on internals |
 | 2. Prompt height    | bug     | repro first  | workaround (65a8264) | keep it            |
@@ -45,36 +46,36 @@ Findings are from agentic at commit `4750d6c` (2026-11-08, upstream's newest on
 
 ### The problem
 
-Since agentic runs sessions in the background (#297), and our config keeps the
+Since agentic runs sessions in the background (#297), and the config keeps the
 current session when a new one starts (wish 3), several sessions run at once.
-From the editor there's no way to tell which of them needs me:
+From the editor there's no way to tell which of them needs attention:
 
 - The session list (`<leader>al`, agentic's `select_session()`) shows each
   session's title, provider and key, and a dot for the one on screen in this
   tab. Nothing says whether a session is working, waiting for a permission
-  answer, or finished while I was elsewhere.
-- Nothing reaches the status line, so I can't see at a glance that a session
-  waits for me.
+  answer, or finished in the background.
+- Nothing reaches the status line, so it doesn't show at a glance that a
+  session waits for an answer.
 - The list is only reachable from inside the chat (it's a widget keymap), not
   from any buffer.
 
 TUIs that run several agents (Claude Code's agent view, the plugins below) all
 have such a list.
 
-### What we want
+### What it should do
 
 States, one per session, the first that fits:
 
-| State   | Meaning                                                                               |
-| ------- | ------------------------------------------------------------------------------------- |
-| waiting | a permission question waits for my answer                                             |
-| working | a turn is running                                                                     |
-| failed  | the last turn ended in an error, and I haven't opened the session since               |
-| done    | the last turn ended while the session wasn't on screen, and I haven't opened it since |
-| idle    | anything else                                                                         |
+| State   | Meaning                                                                                 |
+| ------- | --------------------------------------------------------------------------------------- |
+| waiting | a permission question waits for an answer                                               |
+| working | a turn is running                                                                       |
+| failed  | the last turn ended in an error, and the session hasn't been opened since               |
+| done    | the last turn ended while the session wasn't on screen, and it hasn't been opened since |
+| idle    | anything else                                                                           |
 
 "waiting" comes before "working": agentic counts a session as generating while a
-question waits. "failed" and "done" end when I open the session or send it a
+question waits. "failed" and "done" end when the session is opened or gets a new
 prompt.
 
 In the session list:
@@ -144,7 +145,7 @@ The public interface leaves gaps. With hooks and public functions only:
   session's state. A second adapter process would only have sessions of its
   own. The same holds for Copilot's ACP server.
 - Building it next to agentic means relying on the internals marked "no"
-  above, plus the session key and the list function we'd replace. Of nine
+  above, plus the session key and the list function it replaces. Of nine
   internal names checked (those, and `provider_config`, which the public
   getter can replace), five came with the background-sessions rewrite in
   August 2026 (#297): `has_pending`, `get_visible_tab_id`, `session_key`,
@@ -197,7 +198,7 @@ agentic's sessions.
   when a session starts to wait, and a reminder; `counts()`, `statusline()`,
   and a `User AgentStatusChanged` event. Its interface is the model for the
   status-line part, and it would cover the CLI-in-a-terminal route
-  (sidekick.nvim) if we ever take it.
+  (sidekick.nvim), if that is ever used.
 - goropikari/claude.nvim: waiting for approval, working, idle, in a snacks.nvim
   picker; needs terminals.nvim, and writes its hooks into
   `~/.claude/settings.json` itself.
@@ -208,7 +209,7 @@ agentic's sessions.
 - yongLivelo/codecompanion-agents.nvim: for codecompanion; a picker over past
   sessions and a lualine part with `●` while working.
 
-### Ours
+### In the config here
 
 - Now: a notice when a session not on screen in this tab finishes, fails or
   asks permission (431c8a4), from the `on_response_complete` and
@@ -216,7 +217,7 @@ agentic's sessions.
   session's title and whether it's on screen (`session_registry.get`,
   `chat_history.title`, `widget:get_visible_tab_id()`). With the status hook
   and `list_sessions()` upstream, it can drop them.
-- If declined: build the list and the status-line part ourselves on the
+- If declined: build the list and the status-line part in the config, on the
   internals above. Read agentic's session list each time rather than mirroring
   it from hooks (exact, can't drift); hooks only for "done"/"failed" and the
   change times. Check at startup that every internal still exists, and fall
@@ -281,7 +282,7 @@ which tells nvim to keep those sizes when other windows open or close. It also
 keeps the widget's size when it switches sessions (`widget.size`). In the bottom
 layout the prompt sits beside the chat, and the problem doesn't show. So
 something doesn't work as intended, and the cause isn't known yet: agentic's
-layout code, nvim's own resizing, or our config. Our config only equalizes
+layout code, nvim's own resizing, or the config here. The config only equalizes
 windows on an explicit `<C-w>=` (`keymaps.lua`) or the maximize toggle
 (`window.lua`).
 
@@ -293,18 +294,18 @@ Reproduce it with agentic's own minimal config (`repro/repro.lua`, with a
 That tells whose bug it is.
 
 - agentic's: a bug report with the repro, or a fix as a pull request (bug fixes
-  may go straight to one). The fix should come from the cause; our two
-  autocommands are a workaround, and agentic calls autocommands a last
+  may go straight to one). The fix should come from the cause; the config's
+  two autocommands are a workaround, and agentic calls autocommands a last
   resort.
 - nvim's: report it there (`winfixheight` not honoured), and agentic might
   still want a workaround.
-- Ours: fix it in our config.
+- The config's: fix it there.
 
-### Ours
+### In the config here
 
-- Now (65a8264): `keep_prompt_heights` in our spec. A `WinResized`
+- Now (65a8264): `keep_prompt_heights` in the plugin spec. A `WinResized`
   autocommand remembers each prompt window's height, but only when the tab's
-  split count and the screen height are unchanged, so my own resizes count
+  split count and the screen height are unchanged, so resizes by hand count
   and shifts from splits opening or closing don't. A `WinClosed` autocommand
   then, on the next tick, sets every prompt in that tab back to its remembered
   height, or to `windows.input.height`. Prompts are found by their
@@ -336,8 +337,8 @@ To be filled in from the repro:
 
 Starting a new session, restoring one, or `/new` asks every time what to do with
 the current one: "Keep current session in the background" or "Destroy current
-session". With background sessions, keeping is what I want nearly always, and
-there's no option for it.
+session". With background sessions, keeping is nearly always the right answer,
+and there's no option for it.
 
 ### What agentic has
 
@@ -355,9 +356,9 @@ is generating, as destroying cancels its turn. It's a new config option, so a
 discussion or issue first; independent of wish 1, so its own post, or a related
 line in that discussion.
 
-### Ours
+### In the config here
 
-- Now (e6839a1): our spec's `config` replaces
+- Now (e6839a1): the plugin spec's `config` replaces
   `session_registry.choose_session_lifecycle` with one that always keeps.
 - With the option: one line in `opts`, no internals.
 - If declined: keep the override.
@@ -377,7 +378,7 @@ line in that discussion.
 
 ### The problem
 
-Destroying a session (`destroy_session()`, our `<leader>aK`) leaves its agent
+Destroying a session (`destroy_session()`, `<leader>aK` here) leaves its agent
 process running until nvim quits.
 
 ### What agentic and the adapter do
@@ -401,7 +402,7 @@ After `session/cancel`, send `session/close` when the agent announces
 to a pull request. Check whether Copilot's ACP server announces it too (the
 capability check covers it either way).
 
-### Ours
+### In the config here
 
 Nothing sensible: it lives inside agentic's ACP client. If declined, nvim
 quitting stays the only way to stop those processes.

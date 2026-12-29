@@ -76,6 +76,12 @@
 - In code and config you write, comment each change with what it does and
   why (the problem it solves, the choice behind it), even where the
   surrounding file has fewer comments. I'll trim what I don't need.
+- Write comments and docs (docstrings, help text, READMEs, `docs/`) as plain
+  facts about the thing they describe, never in the first person: no "I",
+  "me", "my" or "we". Say what it does and why, e.g. "typing the closing quote
+  by hand leaves the string", not "typing it myself"; where a person matters,
+  name the role ("the user", "the reviewer"). Only texts that are in my voice
+  already keep it: `TODO.md` and instructions to agents, such as this file.
 - In code you write, name parameters and variables after what they hold
   (`repository_root`, not `root`; `diff_line`, not `line`; `left_entry`
   and `right_entry` in a sort, not `a` and `b`), in short functions and

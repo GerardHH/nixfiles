@@ -39,7 +39,7 @@ opt.spell = true
 opt.spelllang = { "en_us" }
 
 -- Command line
-opt.showmode = false -- we don't need to see things like -- INSERT -- anymore
+opt.showmode = false -- no -- INSERT -- in the command line; lualine shows the mode
 opt.showcmd = false -- don't show command in the last line of the screen
 
 -- Scrolling

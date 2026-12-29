@@ -2,10 +2,9 @@
 
 ## Why
 
-If you're like me, then you have a team that integrated their C++ unit tests
-with the increadible VSCode plugin
-[TestMate C++](https://github.com/matepek/vscode-catch2-test-adapter). However,
-this is not good enough for our nvim powered heart. And unfortunatelly for us,
-[neotest-ctest](https://github.com/orjangj/neotest-ctest) doesn't seem to work
-for the current setup. Not the plugins fault of course, it turns out that
-putting all the tests in a single test binary just doesn't play well with CTest.
+Some teams integrate their C++ unit tests with the VSCode plugin
+[TestMate C++](https://github.com/matepek/vscode-catch2-test-adapter). This
+adapter runs such tests from nvim.
+[neotest-ctest](https://github.com/orjangj/neotest-ctest) doesn't work for that
+setup, through no fault of its own: putting all the tests in a single test
+binary doesn't play well with CTest.

@@ -72,7 +72,7 @@ function M.copy_file(options)
     if reference_path then copy_text(reference_path) end
 end
 
--- Treesitter node types that are a function, method or lambda in the parsers we use
+-- Treesitter node types that are a function, method or lambda in the installed parsers
 -- (`function_definition`, `function_declaration`, `method_definition`, Rust's
 -- `function_item`, Nix's `function_expression`, C++'s `lambda_expression`), matched
 -- by name so other languages mostly work too. Calls, types and parameter lists

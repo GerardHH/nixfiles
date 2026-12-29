@@ -45,8 +45,8 @@ on every update.
 
 Its name is `nixfiles_bwrap`, not `bwrap`, and it leaves `/usr/bin/bwrap` alone:
 Ubuntu 26.04's `/etc/apparmor.d/bwrap-userns-restrict` owns both. AppArmor keeps
-one profile per name, so our old profile, also named `bwrap`, and Ubuntu's
-replaced each other, whichever loaded last.
+one profile per name, so the old nixfiles profile, also named `bwrap`, and
+Ubuntu's replaced each other, whichever loaded last.
 
 Ubuntu's profile doesn't do for Claude Code: it runs everything bwrap starts
 under `unpriv_bwrap`, which denies all capabilities, and Claude Code's

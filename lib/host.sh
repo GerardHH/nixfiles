@@ -102,7 +102,7 @@ warn_missing_bwrap_profile() {
 
   Ubuntu's own profile for /usr/bin/bwrap doesn't help: Claude Code runs
   nixpkgs' bwrap, and Ubuntu's profile denies the commands bwrap starts the
-  capabilities Claude Code's apply-seccomp helper needs. Our profile,
+  capabilities Claude Code's apply-seccomp helper needs. The nixfiles profile,
   ${NIXFILES_BWRAP_PROFILE_DST}, covers nixpkgs' bwrap.
 
   Claude Code is configured with failIfUnavailable and without

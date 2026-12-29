@@ -13,7 +13,7 @@ local resize_steps = {
 }
 
 --- Resize the current window with h/j/k/l until any other key is pressed.
--- Our own loop instead of which-key's `loop` mode: that one needs the entry
+-- A loop of its own instead of which-key's `loop` mode: that needs the entry
 -- key and the looping group to be different nodes, so `<leader>wr` could not
 -- be both, and it only ends on `<Esc>`. A small float lists the keys, as the
 -- which-key popup would.

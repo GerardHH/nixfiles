@@ -24,7 +24,8 @@ vim.api.nvim_create_autocmd("TextYankPost", {
 -- which it does on its own only around shell commands; `:checktime` makes it
 -- check: on coming back to nvim (FocusGained, through tmux's focus-events),
 -- on switching buffers, and after a moment idle, for changes that land while
--- I'm in nvim. Buffers with unsaved edits aren't reloaded; nvim asks instead.
+-- nvim has the focus. Buffers with unsaved edits aren't reloaded; nvim asks
+-- instead.
 autocmd({ "FocusGained", "BufEnter", "CursorHold" }, {
     group = group,
     callback = function()

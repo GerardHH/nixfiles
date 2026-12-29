@@ -75,7 +75,7 @@ if git remote get-url origin >/dev/null 2>&1; then
 fi
 
 # The remote's copy of the target first: a local branch of the same name may
-# be one I haven't pulled in a while.
+# be one that hasn't been pulled in a while.
 if git rev-parse --verify --quiet "refs/remotes/origin/$target_name" >/dev/null; then
     target_ref=origin/$target_name
 elif git rev-parse --verify --quiet "refs/heads/$target_name" >/dev/null; then
@@ -99,7 +99,8 @@ else
 fi
 
 # Early exit when the checkout lags the merge request: the review would miss
-# the author's latest commits. Commits only I have get a warning instead.
+# the author's latest commits. Commits only the checkout has get a warning
+# instead.
 if upstream_ref=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null); then
     read -r behind_count ahead_count < <(git rev-list --left-right --count "$upstream_ref...HEAD")
     if ((behind_count > 0)); then
@@ -199,7 +200,7 @@ echo
 echo
 echo "## Build"
 echo
-# Whether I built since HEAD last moved (checkout, pull, commit):
+# Whether there was a build since HEAD last moved (checkout, pull, commit):
 # clang-tidy reads compile_commands.json, which misses new files and points
 # at stale generated headers until the next build. HEAD's reflog is written
 # at every such move, so its mtime is when the checkout last changed.
