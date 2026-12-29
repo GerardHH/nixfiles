@@ -8,11 +8,12 @@ works, with its decisions, open questions and experiments, is in
 Status (2026-12-28): designed; steps 1 to 3 of the [plan](#plan) done, so far as
 the Rust box needs them, and the first Rust box in daily use: 4.1 to 4.3 and 4.5
 to 4.7 done, and 4.4 too. The launcher's port from bash to Python (4.8) has
-begun: its tests are widened, next the port itself. Then the proxy (step 6),
-before seccomp (step 5) and the nixfiles box (step 7). "Planned" below means
-just that. As parts get built, their section turns into how it works. Every
-claim marked _tested_ was tried, the rest comes from documentation or source
-code, and _to try_ means neither.
+begun: its tests are widened, and the settings, the checks before a start,
+`lock`, `unlock`, `remove` and `init` are ported (2026-12-29); next the start.
+Then the proxy (step 6), before seccomp (step 5) and the nixfiles box (step 7).
+"Planned" below means just that. As parts get built, their section turns into
+how it works. Every claim marked _tested_ was tried, the rest comes from
+documentation or source code, and _to try_ means neither.
 
 This repository is public: no work hosts, paths or other project details here.
 
@@ -22,7 +23,7 @@ This repository is public: no work hosts, paths or other project details here.
 - [Plan](#plan)
 - [The boxes](#the-boxes): Rust, nixfiles, work
 - [The host](#the-host): what it needed first
-- [What we learned](#what-we-learned)
+- [Findings](#findings)
 
 ## Decided
 
@@ -52,8 +53,8 @@ already.
    [`devjail/README.md`](../devjail/README.md#to-try)). The ones the Rust box
    needs are done: 2, 7 and 8 (2026-12-19). `/nix` comes as an image (8), with
    7's import as the fallback (decided 2026-12-19).
-4. **A first Rust box** (planned 2026-12-18), for an open-source project of mine
-   that starts within days. The core of the design and nothing more, see
+4. **A first Rust box** (planned 2026-12-18), for an open-source project of the
+   user's that starts within days. The core of the design and nothing more, see
    [The first Rust box](#the-first-rust-box), built as a module from the start
    (decided 2026-12-19, see [The module](../devjail/README.md#the-module)). Each
    sub-step is a session of its own; start at the first that isn't done:
@@ -267,10 +268,10 @@ already.
       on all addresses, which at most names what's on the LAN, open to the box
       anyway until step 6); the rest listens on loopback only
       (`ss --tcp --udp --listening --numeric --processes`, 2026-12-21). Whatever
-      I start later on all addresses, a dev server or a port podman publishes,
-      is open to the box too. Whether pasta can stop mapping the host went to
-      step 6 (proposed 2026-12-21), as only mDNS answers there now. The limits
-      in the box are as set (2026-12-21): `/sys/fs/cgroup/memory.max` the
+      the user starts later on all addresses, a dev server or a port podman
+      publishes, is open to the box too. Whether pasta can stop mapping the host
+      went to step 6 (proposed 2026-12-21), as only mDNS answers there now. The
+      limits in the box are as set (2026-12-21): `/sys/fs/cgroup/memory.max` the
       settings' limit, `memory.swap.max` 0, `pids.max` 2048; by hand for now,
       later the launcher's test on the host (wished in "Tests"). Done with the
       decisions on what was left (2026-12-23):
@@ -337,7 +338,7 @@ already.
         signals, each with its own dependencies, in the tool that has to be
         small enough to review; a build before every try; and more code for the
         same podman calls. Worth another look if the launcher grows real logic,
-        such as a proxy of ours.
+        such as a proxy of its own.
       - **What stays the same:** the command line, the settings, the state
         files, and what running boxes and home volumes go by: the name from the
         path (`tr` replaces byte by byte, so an `é` becomes two dashes), or an
@@ -346,15 +347,15 @@ already.
         features in the port, so a difference is a mistake.
       - **What stays bash:** `host-shell.bash`, as it runs in the host's shell,
         and the short commands run in the box, where Python may be missing.
-      - **To mind:** the launcher starts in a checkout the box can
-        write, so Python may never import from the current directory or
-        `PYTHONPATH`, where a planted `json.py` would run on the host. So
-        isolated mode (`python3 -I`), in the package and in the tests, with a
-        test that plants one. SIGTERM and SIGHUP end Python without its
-        `finally` blocks unless handlers turn them into exceptions. The exit
-        watch becomes a process in a session of its own
-        (`start_new_session`), which a closed pane's signals don't reach.
-        Standard library only.
+      - **To mind:** the launcher starts in a checkout the box can write, so
+        Python may never import from the current directory or `PYTHONPATH`,
+        where a planted `json.py` would run on the host. So isolated mode
+        (`python3 -I`), in the package and in the tests, with a test that plants
+        one. SIGTERM and SIGHUP end Python without its `finally` blocks unless
+        handlers turn them into exceptions (`signals.py`). The exit watch is a
+        process in a session of its own, forked from the launcher, which a
+        closed pane's signals don't reach (`exit_watch.py`). Standard library
+        only.
       - **In this order,** each a session or less:
         1. Widen the net while the launcher is still bash. Done (2026-12-28):
            `tests/launcher-test.sh`, the whole launcher with stand-ins for
@@ -370,16 +371,51 @@ already.
            devjail/tests/image-test.sh .#nix-image-devjail-rust
            ```
 
-        2. Port beside `launcher.sh`, a module per section of it: the
-           settings, the project and git checks with `lock`, `unlock`,
-           `remove` and `init`; then the start, the join and the exit watch;
-           then `push` and `popup`. `launcher-test.sh`, `push-test.sh`,
-           `host-shell-test.sh` and `image-test.sh` work from the outside and
-           stay; `exit-test.sh` becomes unit tests, or goes where
-           `launcher-test.sh` has the same case.
+        2. Port beside `launcher.sh`, a module per section of it: the settings,
+           the project and git checks with `lock`, `unlock`, `remove` and
+           `init`; then the start, the join and the exit watch; then `push` and
+           `popup`. `launcher-test.sh`, `push-test.sh`, `host-shell-test.sh` and
+           `image-test.sh` work from the outside and stay; `exit-test.sh`
+           becomes unit tests, or goes where `launcher-test.sh` has the same
+           case.
+
+           Done (2026-12-29), in `devjail/launcher/`: all but `push` and
+           `popup`, which come next. Tested outside nix's sandbox with a
+           throwaway script that runs the port and leaves those two to
+           `launcher.sh`: `launcher-test.sh` passes, and `host-shell-test.sh` on
+           the port alone. Both launchers make the same calls to podman, nix and
+           tmux in the same scenario, but that the bash stops a failed box twice
+           and sorts the store's owners in the box; a closed pane under an
+           interactive bash had the box stopped in 6 hangups of 6, and nine
+           copies with one thing broken in each failed the suite.
+           `exit-test.sh`'s cases that `launcher-test.sh` doesn't have are unit
+           tests now. _To try_ on the host, in a real box, which takes no
+           `push`:
+
+           ```bash
+           devjail/tests/image-test.sh --launcher devjail/launcher/devjail.py \
+               .#nix-image-devjail-rust
+           ```
+
+           What differs from `launcher.sh`, on purpose: a `refusePaths` that
+           isn't a list of texts is refused, and `/` in it refuses every
+           checkout, where the bash skipped either and gave the box. The command
+           line is argparse's: its own help, one per subcommand
+           (`devjail lock --help`), and status 2 where `remove` and `init` gave
+           1 for wrong usage. Messages go through `logging`, and are clearer for
+           a folder that isn't there, settings that aren't JSON and a chattr
+           that fails. A `devcontainer.json` whose `image` starts with `-` is
+           refused, as podman would take it for one of its options, and so is a
+           `containerEnv` that isn't an object. The self-check also fails when
+           the store's database isn't there. nix gets no input, so it can't ask
+           whether to trust a flake's own settings, nor read what's meant for a
+           command in the box. `init` loads neither `logging` nor what it
+           doesn't need, as every new host shell runs it; it takes 30 ms, where
+           the bash takes 12, most of it Python 3.14's argparse.
         3. Swap it in `launcher.nix`, with a linter and a type checker at the
-           build, as shellcheck is now. Switch, use it for some days, then
-           delete `launcher.sh`.
+           build, as shellcheck is now (ruff and mypy, with
+           `devjail/pyproject.toml`), and make it the suites' default. Switch,
+           use it for some days, then delete `launcher.sh`.
         4. Then fix the gap `launcher-test.sh` found (decided 2026-12-28): a
            command that ignores SIGHUP, left behind by a closed pane or a
            Ctrl+C beside another shell, runs on in the box until the last
@@ -389,29 +425,40 @@ already.
            With it (decided 2026-12-28): a launcher never stops, or joins, a
            box another one is still setting up (the second gap there), e.g. by
            a lock per box that the setup and the last one out both take.
+           Proposed (2026-12-29), two gaps in the scan for planted
+           repositories, found while porting it and kept as they were:
+           - A bare layout whose `HEAD` is a symlink isn't reported, though git
+             takes it for a repository (_tested_). The guard and
+             `safe.bareRepository` still keep git out of it.
+           - Folder names are printed as they are, so a box can name one with
+             escape codes that erase the warning from the terminal, or worse
+             (_tested_: they come through). `remove` prints commit subjects the
+             same way, and a start the image's name from `devcontainer.json` and
+             the end of `activate`'s output. `push` already makes such text
+             harmless (`sanitize_text`), which these can use too.
       - **Done when** every suite passes against the port, `image-test.sh` on
         the host too; the pane-close test of 4.4.2 passes by hand again; the
         Rust project's box starts with the home volume it had; and
         `launcher.sh` is gone.
-5. **Seccomp**, after the proxy (decided 2026-12-23): a profile of our own, see
-   [Starting a box](../devjail/README.md#starting-a-box).
+5. **Seccomp**, after the proxy (decided 2026-12-23): a profile of devjail's
+   own, see [Starting a box](../devjail/README.md#starting-a-box).
 6. **The proxy**, after the port (4.8) and before seccomp (decided 2026-12-23):
    Squid, its socket, shadow mode, the lists (see
    [Network](../devjail/README.md#network)). Then the agents run without
    prompts. With it, whether pasta's options can stop mapping the host for the
    box (moved here from 4.5, proposed 2026-12-21).
-7. **The nixfiles box**: default image, Nix in the box; after the proxy
-   (decided 2026-12-23). There's one machine, on the `lely` profile, so
-   whatever the agent changes in nixfiles reaches work's profile at my next
-   switch: the profiles share `home/common.nix` and `home/modules/`. That
-   switch evaluates with `--impure`, and always will, as work's secrets come
-   from a checkout outside the flake. So the agent's Nix, evaluated on the
-   host, can read any file I can, and a fixed-output derivation, which the
-   daemon builds with network, can send it out, before anything activates.
-   After activation it runs as me anyway (activation scripts, bashrc, user
-   units). The review before a switch is the boundary, whatever the box's
-   own profile; a box without the proxy would also have a wider network than
-   Claude on the host has now. What the box needs (found 2026-12-23):
+7. **The nixfiles box**: default image, Nix in the box; after the proxy (decided
+   2026-12-23). There's one machine, on the `lely` profile, so whatever the
+   agent changes in nixfiles reaches work's profile at the next switch: the
+   profiles share `home/common.nix` and `home/modules/`. That switch evaluates
+   with `--impure`, and always will, as work's secrets come from a checkout
+   outside the flake. So the agent's Nix, evaluated on the host, can read any
+   file the user can, and a fixed-output derivation, which the daemon builds
+   with network, can send it out, before anything activates. After activation it
+   runs as the user anyway (activation scripts, bashrc, user units). The review
+   before a switch is the boundary, whatever the box's own profile; a box
+   without the proxy would also have a wider network than Claude on the host has
+   now. What the box needs (found 2026-12-23):
    - A `devjail-nixfiles` profile and its image: `devjail-rust` without its
      Rust part, plus CA certificates (`NIX_SSL_CERT_FILE` from `cacert`, as
      `ubuntu:24.04` has none) and a `nix.conf` with flakes on (no `/etc/nix`
@@ -453,10 +500,10 @@ the proxy (about 820 lines, 2026-12-28): see 4.8.
 ### The first Rust box
 
 Planned 2026-12-18: the core of the design, soon enough for an open-source Rust
-project of mine, on my own GitHub. Its code is public, so the code leaking out
-is no risk; what the box still guards is the host, the LAN and the model's
-token. That makes it safe to start without the proxy, with the agent still
-asking (below).
+project of the user's, on their own GitHub. Its code is public, so the code
+leaking out is no risk; what the box still guards is the host, the LAN and the
+model's token. That makes it safe to start without the proxy, with the agent
+still asking (below).
 
 - **The project's `devcontainer.json`:** an `image:` only,
   `mcr.microsoft.com/devcontainers/rust:2.1.7-trixie` (image 2.1.7, released
@@ -471,7 +518,7 @@ asking (below).
   [The launcher](../devjail/README.md#the-launcher)), beside
   `bin/nix-devcontainer.sh`, which the work container keeps for now. It reads
   `image`, `containerEnv` and `postCreateCommand` with jq and runs plain
-  `podman run`, with our own arguments only. So nothing from `.devcontainer/`
+  `podman run`, with its own arguments only. So nothing from `.devcontainer/`
   runs on the host, and the image's `devcontainer.metadata` label adds no
   mounts: the agent editing that file changes only what runs in the box, so a
   confirmed copy can wait.
@@ -507,17 +554,17 @@ asking (below).
   shell, after `/etc/bash.bashrc` (_tested_ 2026-12-21: the image's
   `/etc/bash.bashrc` has the lines, and a nested `bash` keeps `~/.cargo` and
   `~/.rustup`).
-- **The user:** the profile is built for `ubuntu` in `/home/ubuntu`, and the
-  MCR images have `vscode` at uid 1000. The home volume mounted at
-  `/home/ubuntu`, with `USER` and `HOME` set to match, covers it: `activate`
-  runs, and so does nvim from the profile (_tested_ 2026-12-19). `--userns
-  keep-id` alone doesn't make the box run as me: with the MCR Rust image the
-  box ran as its root (uid 0, `HOME` `/root`), which keep-id maps to another
-  uid on the host, so the checkout wasn't its and git refused it as dubious
-  (_tested_ 2026-12-18, podman 4.9.3). So the launcher passes `--user` with
-  my uid and gid as well: the box then runs as `vscode`, `HOME`
-  `/home/vscode`, and owns the checkout (_tested_). An Ubuntu-based image,
-  where uid 1000 is `ubuntu`, would fit the profile as it is.
+- **The user:** the profile is built for `ubuntu` in `/home/ubuntu`, and the MCR
+  images have `vscode` at uid 1000. The home volume mounted at `/home/ubuntu`,
+  with `USER` and `HOME` set to match, covers it: `activate` runs, and so does
+  nvim from the profile (_tested_ 2026-12-19). `--userns keep-id` alone doesn't
+  make the box run as the host's user: with the MCR Rust image the box ran as
+  its root (uid 0, `HOME` `/root`), which keep-id maps to another uid on the
+  host, so the checkout wasn't its and git refused it as dubious (_tested_
+  2026-12-18, podman 4.9.3). So the launcher passes `--user` with that user's
+  uid and gid as well: the box then runs as `vscode`, `HOME` `/home/vscode`, and
+  owns the checkout (_tested_). An Ubuntu-based image, where uid 1000 is
+  `ubuntu`, would fit the profile as it is.
 - **Network:** open, the rootless default, which keeps the host's loopback
   closed (_tested_ 2026-12-20; which of slirp4netns and pasta podman 5.7.0
   picks is _to check_, pasta by podman 5's release notes). What listens on the
@@ -569,26 +616,26 @@ The box with Nix in it:
 - `nix flake check`, and `nix-switch.sh` for the box's own profile: config is
   never linked live, in a box as on the host, so trying a change to nvim, bash
   or tmux takes a switch in the box (decided 2026-12-08; revisit if that gets
-  in the way). The host takes it only on my switch there.
+  in the way). The host takes it only when the user switches there.
 - With `/nix` from an image ("To try" 8), what the box adds to its store goes
   when the box stops (_tested_). That's fine (decided 2026-12-19): the agent
-  makes the change in the box, where a switch holds until the box stops; or I
-  restart the box, which builds a new image from the checkout. When I'm happy
-  with it, I review the diff on the host (the checkout is shared, so there's
-  nothing to pull) and run `nix-switch.sh`.
-- That's where I edit nixfiles. Not in the host's nvim: its nixd evaluates the
-  flake, so it would run on what the agent wrote.
+  makes the change in the box, where a switch holds until the box stops; or the
+  user restarts the box, which builds a new image from the checkout. Once the
+  change works, the user reviews the diff on the host (the checkout is shared,
+  so there's nothing to pull) and runs `nix-switch.sh`.
+- The user edits nixfiles there too. Not in the host's nvim: its nixd evaluates
+  the flake, so it would run on what the agent wrote.
 
 ### The work box
 
-The project's own image, run with our own arguments only.
+The project's own image, run with the launcher's own arguments only.
 
 ## The host
 
 ### The host: config on a switch only
 
-Config no longer runs live from the checkout: it reaches the host on my switch,
-after I've reviewed what changed.
+Config no longer runs live from the checkout: it reaches the host on a switch,
+after the user has reviewed what changed.
 
 ```mermaid
 flowchart LR
@@ -628,27 +675,27 @@ flowchart LR
 - **Not done** (decided 2026-12-12), as not worth the complexity:
   - Scripts from the store. `bin/` and `lib/` still run from the checkout, so an
     edit there runs at the next command, without a switch. They change only
-    when I work on nixfiles, in its own box, and can't change by accident from
-    another project's. A guard in the scripts wouldn't help: the agent it
-    guards against could edit it too. The plan was the flake's source in the
-    store at a fixed path on `PATH`, with the checkout's path given to the
-    scripts that build from it or mount it.
+    during work on nixfiles, in its own box, and can't change by accident from
+    another project's. A guard in the scripts wouldn't help: the agent it guards
+    against could edit it too. The plan was the flake's source in the store at a
+    fixed path on `PATH`, with the checkout's path given to the scripts that
+    build from it or mount it.
   - A switch from HEAD that first shows the diff since the last activated
-    commit. A switch builds the working tree, and I review before I switch.
-    Should it come back: `git+file://…?ref=HEAD` leaves unstaged edits out and
-    sets `self.rev`, which the generation could record (_tested_ on a toy
-    repository).
-- **Decided** (2026-12-23), for the nixfiles box: a check before each
-  switch that shows everything changed since the last switch and asks. Not a
-  refusal of a dirty tree, which a switch of my own edits needs. What I review
+    commit. A switch builds the working tree, and the user reviews before
+    switching. Should it come back: `git+file://…?ref=HEAD` leaves unstaged
+    edits out and sets `self.rev`, which the generation could record (_tested_
+    on a toy repository).
+- **Decided** (2026-12-23), for the nixfiles box: a check before each switch
+  that shows everything changed since the last switch and asks. Not a refusal of
+  a dirty tree, which a switch of the user's own edits needs. What gets reviewed
   now is the unstaged diff, and a box's commits never show there; nor do tracked
   files marked skip-worktree in the index the box writes. So the check snapshots
   the tree it switches (the tracked files the flake sees, as a git tree, made
   with a scratch index), keeps that hash on the host outside the checkout, and
   shows the diff from the last one; a snapshot whose objects are gone gets a
   loud warning instead. It can't live in `bin/`, which the agent can edit: it
-  comes from the store, installed by a switch, so the version that runs is one I
-  reviewed.
+  comes from the store, installed by a switch, so the version that runs is one
+  the user reviewed.
 - **The price:** a config change on the host takes a switch.
 
 ### nvim's plugins through Nix
@@ -700,8 +747,8 @@ flowchart LR
   are local it has nothing to record; it stays in `stdpath("data")`, out of the
   read-only config. The specs have no `branch`, `version` or `build`, which do
   nothing for plugins from the directory.
-- **blink.cmp:** 1.10.2 from the `v1` branch (we ran v2 from `main`, which needs
-  blink.lib), with the fuzzy matcher built in the derivation
+- **blink.cmp:** 1.10.2 from the `v1` branch (nixfiles ran v2 from `main`, which
+  needs blink.lib), with the fuzzy matcher built in the derivation
   (`target/release/libblink_cmp_fuzzy.so`), so the spec has no build hook and
   `nvim.nix` no Rust toolchain. blink picks the Rust matcher (_tested_
   2026-12-13). Its frecency database stays in `~/.local/share/nvim/blink`.
@@ -709,7 +756,7 @@ flowchart LR
   parsers. nvim-treesitter's spec adds its own `runtime/` (the queries) to the
   runtimepath, so `nvim.nix` takes only the parser plugins.
 - **rustaceanvim** went from 6.8.0 to 9.2.3 in the move, three major versions
-  (checked 2026-12-21). Their breaking changes don't reach our spec in
+  (checked 2026-12-21). Their breaking changes don't reach the spec in
   `lsp.lua` (loaded on `ft = "rust"`, no `vim.g.rustaceanvim`): 7.0 drops
   ra-multiplex, 8.0 reading `.vscode/settings.json` (codesettings.nvim
   instead), 9.0 nvim 0.11. Its config and the neotest adapter that `dap.lua`
@@ -721,7 +768,7 @@ flowchart LR
   directory.
 - **Adding a plugin:** its spec, and an entry in `nixpkgsPlugins` in `nvim.nix`
   under lazy.nvim's name for it. Not in nixpkgs: an input in `flake.nix` and an
-  entry in `nvimPluginSources` instead. Matching our specs to nixpkgs went by
+  entry in `nvimPluginSources` instead. Matching the specs to nixpkgs went by
   repository URL, not by name, as some have moved (mini.\* to `nvim-mini`,
   bullets.vim to `bullets-vim`, nvim-dap to Codeberg); the ones nixpkgs builds
   from luarocks (fzf-lua, gitsigns, neotest, nvim-nio, nvim-web-devicons,
@@ -738,7 +785,7 @@ flowchart LR
 - **`:checkhealth lazy`** warns about existing packages in
   `~/.local/share/nvim/site/pack/core`: an empty `opt/` there, which nvim's
   `vim.pack` creates on any `vim.pack.get()` call. catppuccin makes one only
-  with `auto_integrations`, which our spec leaves off. Removing the directory
+  with `auto_integrations`, which the spec leaves off. Removing the directory
   clears the warning; if it comes back, something calls `vim.pack`.
 - **Open:**
   - nvim itself comes from nixos-26.05 (0.12.4); unstable has 0.12.6. Move it to
@@ -747,23 +794,23 @@ flowchart LR
     former vim-log-highlighting log-highlight.nvim grew from, and gives `*.log`
     the `log` filetype itself. We use none of the plugin's options. No
     treesitter grammar for logs in nixpkgs.
-  - markdown-table-mode.nvim can go (proposed): rumdl, our Markdown formatter,
-    aligns tables on save with MD060 `style = "aligned"`, on in `.rumdl.toml`
-    here (off by default, so per project). The plugin aligned while typing,
-    after `:Mtm`. nixpkgs has vim-table-mode and md-table-tidy.nvim, should
-    that be missed. Dropping either is its input and its entry in
-    `nvimPluginSources` in `flake.nix`, and its spec.
+  - markdown-table-mode.nvim can go (proposed): rumdl, nixfiles' Markdown
+    formatter, aligns tables on save with MD060 `style = "aligned"`, on in
+    `.rumdl.toml` here (off by default, so per project). The plugin aligned
+    while typing, after `:Mtm`. nixpkgs has vim-table-mode and
+    md-table-tidy.nvim, should that be missed. Dropping either is its input and
+    its entry in `nvimPluginSources` in `flake.nix`, and its spec.
   - mini.icons (0.18.0 in nixpkgs) in place of nvim-web-devicons (proposed),
     whose nixpkgs version is from 2024-05 (newer file types lack icons).
     which-key, fzf-lua, render-markdown, trouble and mini.files use mini.icons
     themselves; lualine and barbecue only know nvim-web-devicons, which
     `MiniIcons.mock_nvim_web_devicons()` stands in for. The specs that name
     nvim-web-devicons as a dependency would name mini.icons instead.
-  - blink v1 schedules the `cmp.*` calls, where v2 returned their result; our
+  - blink v1 schedules the `cmp.*` calls, where v2 returned their result; the
     `<Tab>` function returns `cmp.accept()` and the like (_to try_: accepting
     and jumping through a snippet with `<Tab>`).
 
-## What we learned
+## Findings
 
 ### What `bin/nix-devcontainer.sh` opens up now
 

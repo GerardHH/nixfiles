@@ -3,8 +3,8 @@
 # devjail: starts the box of the project around the current directory, or
 # joins it when it runs already, and opens a login shell in it. A first,
 # simple version of "The launcher" in devjail/README.md: no proxy, no seccomp
-# profile of our own and no project settings yet, so the box has the rootless
-# default network and podman's own seccomp profile.
+# profile of devjail's own and no project settings yet, so the box has the
+# rootless default network and podman's own seccomp profile.
 #
 # Usage:
 #   devjail [--help]
@@ -33,10 +33,10 @@
 #   devjail needs before it starts a box there. The checkout is the one around
 #   the current directory, or the folder given.
 #
-#   unlock: takes the flag off again (sudo chattr -i), for a change of my own
-#   to the config, such as `git remote add`. Refused while the checkout's box
-#   runs, as the box could then write the config too; devjail starts no box
-#   there until the next lock.
+#   unlock: takes the flag off again (sudo chattr -i), for a change to the
+#   config on the host, such as `git remote add`. Refused while the checkout's
+#   box runs, as the box could then write the config too; devjail starts no
+#   box there until the next lock.
 #
 #   remove: deletes a checkout that has had a box, after showing what it
 #   holds and asking: takes the flag off, removes the box's home volume, the
@@ -54,12 +54,12 @@
 #   (host-shell.bash says how).
 #
 #   push: fetches, shows the commits the checkout's branch would push, and
-#   pushes them when I say so (p), on the host with my keys. The branch is the
-#   one checked out, the remote origin (or the only one in .git/config, or
-#   --remote). A branch rewritten by an amend or a rebase also shows what the
-#   remote's branch loses, and is pushed only with P (a force push, with a
-#   lease), with a warning on the remote's default branch. Never into
-#   submodules, without hooks, and without Git LFS (refused for now). The
+#   pushes them on the answer p, on the host with the user's keys. The branch
+#   is the one checked out, the remote origin (or the only one in
+#   .git/config, or --remote). A branch rewritten by an amend or a rebase also
+#   shows what the remote's branch loses, and is pushed only with P (a force
+#   push, with a lease), with a warning on the remote's default branch. Never
+#   into submodules, without hooks, and without Git LFS (refused for now). The
 #   checkout is the one around the current directory, or the folder given.
 #
 #   popup: for a key in the host's tmux, e.g.
@@ -71,7 +71,7 @@
 #   ~/.config/devjail/settings.json (or under $XDG_CONFIG_HOME), as the host's
 #   Home Manager module writes it:
 #     nixImage     - flake installable of the profile's /nix image, made with
-#                    lib.mkNixImage, e.g. "/home/me/dotfiles#nix-image-rust".
+#                    lib.mkNixImage, e.g. "/home/user/dotfiles#nix-image-rust".
 #                    Required.
 #     defaultImage - image for a project without .devcontainer/devcontainer.json.
 #     refusePaths  - checkouts at or below these paths never get a box, e.g.
@@ -107,7 +107,7 @@ usage() {
     sed --quiet '/^# Usage:/,/^# Settings:/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
 }
 
-# Progress for me, on stderr, so it never mixes with what the shell prints.
+# Progress for the user, on stderr, so it never mixes with what the shell prints.
 # A write that fails is let go: after a closed tmux pane, stderr is a hung-up
 # terminal (writes fail, tried 2026-12-24 under script(1)), and a failed say
 # under errexit would end the launcher wherever it says something. on_exit
@@ -496,16 +496,16 @@ remove_checkout() {
 }
 
 # --- Pushing from the host ----------------------------------------------------
-# devjail push runs git on the host, with my keys, in a checkout whose .git the
-# box writes. So it takes nothing the box can fake: the remote's state comes
-# from the remote itself (ls-remote), not from refs/remotes; replace refs,
-# .mailmap, the commit-graph and bitmaps are off, as they change what's shown
-# or walked; it refuses symlinks in .git, alternates and shallow files; it
-# pushes the commit it showed, with a lease on the remote's state it showed,
-# over a rewritten branch only on P;
-# commit text is shown with control characters made harmless, as escape codes
-# in a message could hide lines of the summary; and it never goes into
-# submodules or runs hooks ("Credentials" in devjail/README.md).
+# devjail push runs git on the host, with the user's keys, in a checkout whose
+# .git the box writes. So it takes nothing the box can fake: the remote's
+# state comes from the remote itself (ls-remote), not from refs/remotes;
+# replace refs, .mailmap, the commit-graph and bitmaps are off, as they change
+# what's shown or walked; it refuses symlinks in .git, alternates and shallow
+# files; it pushes the commit it showed, with a lease on the remote's state it
+# showed, over a rewritten branch only on P; commit text is shown with control
+# characters replaced by ?, as escape codes in a message could hide lines of
+# the summary; and it never goes into submodules or runs hooks ("Credentials"
+# in devjail/README.md).
 
 # The guard's settings (host-shell.bash's DEVJAIL_GIT_SETTINGS), read from its
 # file rather than kept twice, as key=value lines. Without eval: the array's
@@ -525,8 +525,8 @@ set_push_git_options() {
         [[ ${guard_setting} =~ ^[A-Za-z][A-Za-z.]*=.+$ ]] || die "odd setting in ${host_shell_file}: ${guard_setting}"
         push_git_options+=(-c "${guard_setting}")
     done
-    # log.mailmap: .mailmap is the box's file, and could show my name on its
-    # commits. core.commitGraph and the bitmaps: files in .git the box can
+    # log.mailmap: .mailmap is the box's file, and could show the user's name
+    # on its commits. core.commitGraph and the bitmaps: files in .git the box can
     # write, which git trusts for parents and reachability. gc and
     # maintenance: nothing long-running or pruning in a popup.
     push_git_options+=(
@@ -576,7 +576,7 @@ show_range_diff() {
 }
 
 # Shows a view in less, from the launcher's PATH. The text has no escape
-# codes left, so a -R in my LESS does no harm.
+# codes left, so a -R in the user's LESS changes nothing.
 page_text() {
     less --chop-long-lines
 }
@@ -618,7 +618,8 @@ push_checkout() {
     # and lines starting with #, and Claude Code's sandbox leaves an empty one
     # behind as a mount point (with .claude-sandbox-noreplace folders beside
     # it; seen 2026-12-21). Any other line is refused, and shown (the first
-    # ten, made harmless), so I can judge it without opening the file.
+    # ten, without control characters), so the user can judge it without
+    # opening the file.
     local alternates_file="${push_git_directory}/objects/info/alternates"
     if [[ -e ${alternates_file} ]]; then
         [[ -f ${alternates_file} ]] ||
@@ -699,21 +700,21 @@ push_checkout() {
         say "fetched; ${branch_name} is the same on ${remote_name}, nothing to push"
         return 0
     fi
-    # The remote's branch at a commit ours lacks: an amend or a rebase in the
-    # box rewrote it, or someone else pushed to it. Pushing then overwrites
-    # the remote's branch, so it takes P rather than p, and the summary lists
-    # what the remote's branch loses.
+    # The remote's branch at a commit the local one lacks: an amend or a rebase
+    # in the box rewrote it, or someone else pushed to it. Pushing then
+    # overwrites the remote's branch, so it takes P rather than p, and the
+    # summary lists what the remote's branch loses.
     local needs_force=false rewrites_default_branch=false
     if [[ -n ${remote_branch_commit} ]] && ! push_git merge-base --is-ancestor "${remote_branch_commit}" "${local_commit}"; then
         needs_force=true
         # A rewrite of the remote's default branch gets a warning, not a
-        # refusal (refused until 2026-12-22, which blocked amending on main
-        # in a project of my own, where main is the only branch). P, the
-        # list of what it loses and the lease stay as for any branch; a
-        # forge's branch protection guards shared ones. The remote's own
-        # HEAD names it, not refs/remotes/<remote>/HEAD, which is the box's.
-        # Without an answer, or a remote without a HEAD, no warning: it's
-        # only that, and the push itself would show a remote that's down.
+        # refusal (refused until 2026-12-22, which blocked amending in a
+        # project where main is the only branch). P, the list of what it
+        # loses and the lease stay as for any branch; a forge's branch
+        # protection guards shared ones. The remote's own HEAD names it, not
+        # refs/remotes/<remote>/HEAD, which is the box's. Without an answer,
+        # or a remote without a HEAD, no warning: it's only that, and the
+        # push itself would show a remote that's down.
         local remote_head_listing default_branch_ref
         remote_head_listing="$(push_git ls-remote --symref "${remote_name}" HEAD 2>/dev/null)" || remote_head_listing=""
         default_branch_ref="$(sed --quiet 's/^ref: \(refs\/heads\/[^[:space:]]*\)[[:space:]]\{1,\}HEAD$/\1/p' <<<"${remote_head_listing}")"
@@ -753,8 +754,8 @@ push_checkout() {
         indent_lines <<<"${moved_submodules}"
     fi
 
-    # What a force push takes off the remote's branch: its commits that ours
-    # lacks, newest twenty with their authors. After an amend or a rebase
+    # What a force push takes off the remote's branch: its commits that the
+    # local one lacks, newest twenty with their authors. After an amend or a rebase
     # their new versions are among the commits above; [r] pairs them up.
     if [[ ${needs_force} == true ]]; then
         local lost_count
@@ -813,8 +814,8 @@ push_checkout() {
 
     # The commit shown, by its hash, to the branch's full name, with a lease
     # on the remote's state shown (empty: the branch must not exist yet), so
-    # a remote that moved meanwhile refuses instead of getting something I
-    # didn't see. A lease with the expected commit lets git overwrite the
+    # a remote that moved meanwhile refuses instead of getting something the
+    # summary didn't show. A lease with the expected commit lets git overwrite the
     # branch, so a fast-forward, a new branch and a rewrite on P are the same
     # push: which one it is was checked above.
     push_git push --no-verify --no-recurse-submodules \
@@ -971,8 +972,8 @@ if [[ -z ${memory_limit} ]]; then
     host_memory_kib="$(sed --quiet 's/^MemTotal: *\([0-9]*\) kB$/\1/p' /proc/meminfo)"
     [[ -n ${host_memory_kib} ]] || die "can't read the host's memory from /proc/meminfo; set memoryLimit"
     box_memory_kib="$((host_memory_kib - host_memory_reserve_gib * 1024 * 1024))"
-    # Under 2 GiB a box can't even run rust-analyzer: a reserve that big is a
-    # mistake to point out, not a box to start.
+    # Refused under 2 GiB, too little for a box to run rust-analyzer: a reserve
+    # that big is taken for a mistake in the settings.
     ((box_memory_kib >= 2 * 1024 * 1024)) ||
         die "the host has $((host_memory_kib / 1024 / 1024)) GiB; a reserve of ${host_memory_reserve_gib} GiB leaves a box under 2 GiB. Set memoryLimit or a smaller hostMemoryReserveGiB"
     memory_limit="${box_memory_kib}k"
@@ -1052,14 +1053,14 @@ fi
 
 # What a box may have left in the checkout for the host, warned about at a
 # start, at a join and when the last shell leaves, as the box can plant it at
-# any time. Warned about, not refused: either may be my own doing.
+# any time. Warned about, not refused: the user may have made either.
 # - A repository further down, whose config the host's git runs when it works
 #   there: a .git (folder or file) other than the checkout's own, or a bare
 #   layout (HEAD beside objects/ and refs/), which git finds without a .git.
 #   host-shell.bash keeps a host shell's git from finding either.
 # - Index entries marked skip-worktree or assume-unchanged: git status and
-#   git diff leave their changes out, so I'd review without them, and a
-#   switch of nixfiles builds them all the same. The marks live in the index,
+#   git diff leave their changes out, so a review misses them, and a switch
+#   of nixfiles builds them all the same. The marks live in the index,
 #   which the box writes when it stages. git ls-files on the host runs
 #   nothing, as the checkout's config is immutable.
 warn_about_checkout() {
@@ -1067,7 +1068,7 @@ warn_about_checkout() {
     # find prints each .git, and the folder of each file named HEAD, which
     # the loop checks for objects/ and refs/ beside it: find's own -execdir
     # refuses a PATH with a relative entry, and its error would go unseen. The
-    # first five are enough to go and look.
+    # warning lists the first five.
     while IFS= read -r found_path; do
         case "${found_path}" in
         "git "*) planted_repositories+=("${found_path#git }") ;;
@@ -1179,7 +1180,7 @@ devcontainer_file="${project_root}/.devcontainer/devcontainer.json"
 container_env_arguments=()
 if [[ -f ${devcontainer_file} ]]; then
     # The format allows comments (JSONC), which jq refuses; refused here too,
-    # rather than stripped by a parser of our own.
+    # rather than stripped by a parser in the launcher.
     jq empty "${devcontainer_file}" 2>/dev/null ||
         die "${devcontainer_file} isn't plain JSON (comments or trailing commas?), which devjail reads with jq"
     base_image="$(jq --raw-output '.image // empty' "${devcontainer_file}")"
@@ -1279,8 +1280,8 @@ podman run \
     "${base_image}" \
     infinity >/dev/null || die "podman run failed for ${box_name}"
 
-# From here on a failure stops the box: a box set up wrong is the easiest one
-# to get out of.
+# From here on a failure stops the box, so that no later devjail joins one that
+# is only half set up.
 stop_box() {
     podman stop --time 0 "${box_name}" >/dev/null 2>&1 || true
 }
@@ -1299,7 +1300,7 @@ activate_log="$(mktemp --tmpdir devjail-activate.XXXXXX)"
 scratch_activate_log="${activate_log}"
 if ! in_box 'PATH="$1/bin:${PATH}" "$2/activate"' "${nix_package}" "${activation_package}" >"${activate_log}" 2>&1; then
     stop_box
-    # Kept for me to read.
+    # Kept, as the message below names it.
     scratch_activate_log=""
     say "activate failed in the box; stopped it. The end of its output:"
     tail --lines 20 "${activate_log}" | sed 's/^/  /' >&2
@@ -1333,9 +1334,9 @@ if ((${#self_check_failures[@]} > 0)); then
     printf '  %s\n' "${self_check_failures[@]}" >&2
     exit 1
 fi
-# Reported, not refused, until our own seccomp profile denies them (step 5).
+# Reported, not refused, until devjail's own seccomp profile denies them (step 5).
 if in_box 'unshare --user true' >/dev/null 2>&1; then
-    say "note: user namespaces work in the box (podman's seccomp profile; ours comes in step 5)"
+    say "note: user namespaces work in the box (podman's seccomp profile; devjail's own comes in step 5)"
 fi
 
 # Set up and checked: from here on the last shell out stops it, as for a

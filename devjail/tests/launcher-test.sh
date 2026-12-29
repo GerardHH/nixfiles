@@ -14,6 +14,7 @@
 #   points elsewhere, settings and a devcontainer.json it can't read; and wrong
 #   usage.
 # - lock and unlock; remove, with its question and --yes.
+# - Python modules planted in the checkout, which no launcher may import.
 # - A start: the exact podman run arguments, the names of the box and its
 #   volume, activate, the self-check, the memory limit, the /nix image built
 #   once. A command's arguments, input, output, folder and status; a shell.
@@ -21,7 +22,7 @@
 # - Signals: a closed pane, a killed launcher, Ctrl+C before the first shell
 #   and during a command.
 # - The scan for what a box left in the checkout.
-# - The tmux pane's mark, and the popup.
+# - The tmux pane's mark, also after a signal, and the popup.
 #
 # Usage:
 #   launcher-test.sh [launcher]
@@ -300,11 +301,15 @@ expect_refusal() {
 run_launcher "${projects}" --help
 expect "--help shows the usage, on stdout" \
     eval 'test "${launcher_status}" = 0 && grep --quiet "devjail -- <command>" "${launcher_output}" && test ! -s "${launcher_messages}"'
+# In any case, as argparse writes "usage:".
+messages_have_usage() {
+    grep --quiet --ignore-case "^usage:" "${launcher_messages}"
+}
 for wrong_arguments in "nonsense" "--nonsense" "lock one two" "unlock one two"; do
     # shellcheck disable=SC2086 # one argument a word
     run_launcher "${projects}" ${wrong_arguments}
     expect "wrong usage gives 2 and the usage on stderr: devjail ${wrong_arguments}" \
-        eval 'test "${launcher_status}" = 2 && messages_have "Usage:" && test ! -s "${launcher_output}"'
+        eval 'test "${launcher_status}" = 2 && messages_have_usage && test ! -s "${launcher_output}"'
 done
 run_launcher "${projects}" --
 expect "devjail -- without a command gives 2" \
@@ -436,6 +441,34 @@ expect "a box starts again after lock" test "${launcher_status}" = 0
 expect_refusal "lock refuses a folder that isn't there" "${projects}/missing" "${projects}" lock "${projects}/missing"
 expect_refusal "lock refuses outside a checkout" "not in a git checkout" "${projects}" lock
 expect_refusal "lock refuses a worktree" "isn't a folder" "${projects}" lock "${projects}/worktree"
+
+# --- What the launcher itself loads -----------------------------------------------
+
+planted_module_ran="${scratch_directory}/planted-module-ran"
+# Plants a canary in the checkout for each module a launcher in Python could
+# import, as an agent in the box could: run on the host, it would be outside
+# the box.
+plant_python_modules() {
+    local module_name
+    for module_name in argparse collections contextlib gettext hashlib itertools json logging main pathlib \
+        re settings shutil signal sitecustomize subprocess tempfile typing usercustomize; do
+        printf 'open("%s", "a").write(__name__ + "\\n")\n' "${planted_module_ran}" >"${checkout}/${module_name}.py"
+    done
+}
+# PASS when the launcher, run in the checkout with a PYTHONPATH that points
+# there, works and runs none of them. A port without python3's -I does
+# (tried 2026-12-29).
+expect_no_planted_module() {
+    local message="$1"
+    shift
+    PYTHONPATH="${checkout}" run_launcher "${checkout}" "$@"
+    expect "${message}" eval 'test "${launcher_status}" = 0 && test ! -e "${planted_module_ran}"'
+}
+
+make_locked_checkout planted-modules
+plant_python_modules
+expect_no_planted_module "a start runs no Python module planted in the checkout" -- true
+expect_no_planted_module "and init bash, which every host shell runs, neither" init bash
 
 # --- A start --------------------------------------------------------------------
 
@@ -748,6 +781,22 @@ expect "and unmarks it when it ends" test ! -e "${stand_in_state}/pane-mark"
 run_launcher "${main_checkout}" -- true
 expect "a command without a terminal leaves the pane unmarked" eval '! called_any "tmux set-option"'
 
+# The shell's input stays open, so it's there when the signal comes. A mark
+# left behind would offer a push in a pane without a box.
+shell_input="${scratch_directory}/shell-input"
+mkfifo "${shell_input}"
+exec {shell_input_fd}<>"${shell_input}"
+for signal_name in INT TERM HUP; do
+    start_launcher "${main_checkout}" <&"${shell_input_fd}"
+    wait_until runs_in_box "${main_box}" "--login"
+    expect "a shell's pane is marked, for SIG${signal_name}" test -e "${stand_in_state}/pane-mark"
+    signal_group "${signal_name}"
+    wait_for_launcher
+    expect "SIG${signal_name} during a shell unmarks the pane" test ! -e "${stand_in_state}/pane-mark"
+    expect "and stops the box" wait_until no_box_runs
+done
+exec {shell_input_fd}>&-
+
 run_launcher "${projects}" popup client %7
 expect "the popup in a pane without a box says so" \
     eval 'test "${launcher_status}" = 0 && called "tmux display-message -c client devjail: no box runs in this pane"'
@@ -760,8 +809,14 @@ unset TMUX TMUX_PANE
 
 # --- remove ---------------------------------------------------------------------
 
-expect_refusal "remove needs the checkout named" "needs the checkout's folder" "${main_checkout}" remove
-expect_refusal "remove takes one checkout" "takes one checkout" "${projects}" remove --yes one two
+# With 1 from launcher.sh, and 2, wrong usage, from the port.
+for wrong_arguments in "" "--yes" "--yes one two" "--y ${main_checkout}"; do
+    # shellcheck disable=SC2086 # one argument a word
+    run_launcher "${main_checkout}" remove ${wrong_arguments}
+    expect "remove removes nothing without exactly one checkout named: remove ${wrong_arguments/${projects}/…}" \
+        eval 'test "${launcher_status}" != 0 && ! called_any "\\(podman\\|sudo\\) " && test -e "${main_checkout}/README"'
+done
+expect_refusal "nor with an empty name, as from an unset variable" "needs the checkout's folder" "${main_checkout}" remove --yes ""
 git init --quiet "${test_home}"
 expect_refusal "remove refuses the home directory" "won't remove" "${projects}" remove --yes "${test_home}"
 

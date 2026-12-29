@@ -1,0 +1,29 @@
+# Settings for the tools that check the launcher's Python (launcher/) and its
+# unit tests: black, ruff, mypy and pyright, also as nvim runs them. Nothing
+# is built or installed from this file: the launcher has no dependencies.
+
+[tool.black]
+# The older of the Pythons it runs on, so nothing newer slips in: nixpkgs'
+# python3 in the package, the host's own from the checkout.
+target-version = ["py313"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+# On top of ruff's defaults (E4, E7, E9, F): likely bugs (B), sorted imports
+# (I), current syntax (UP), simpler forms (SIM) and ruff's own (RUF).
+extend-select = ["B", "I", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.13"
+# Strict, as the checker is what stands in for a compiler here.
+strict = true
+warn_unreachable = true
+# The modules import each other by name, from the entry's own folder.
+mypy_path = "$MYPY_CONFIG_FILE_DIR/launcher"
+
+[tool.pyright]
+pythonVersion = "3.13"
+typeCheckingMode = "strict"
+extraPaths = ["launcher"]

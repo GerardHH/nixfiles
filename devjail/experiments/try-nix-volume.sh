@@ -240,7 +240,7 @@ check_box() {
         'nix path-info --recursive "$1" >/dev/null' "${activation_package}"
     expect_allowed "${container_name}" "the box can add to its store, as the nixfiles box must" \
         'printf "from the box\n" >"${HOME}/devjail-probe" && nix store add "${HOME}/devjail-probe" >/dev/null'
-    # Nix's build sandbox wants them, which our seccomp profile will deny
+    # Nix's build sandbox wants them, which devjail's seccomp profile will deny
     # ("To try" 3); activate builds one small thing, the user environment.
     record INFO "user namespaces in the box: $(in_box "${container_name}" 'unshare --user true 2>&1 && echo allowed' || true)"
 
@@ -259,8 +259,9 @@ check_box() {
 
     expect_allowed "${container_name}" "nvim runs from the profile" \
         '"${HOME}/.nix-profile/bin/nvim" --version >/dev/null'
-    # Nothing in the box adds ~/.nix-profile/bin to PATH yet but our bashrc,
-    # which sources nix.sh from the profile: whether a login shell gets it.
+    # Nothing in the box adds ~/.nix-profile/bin to PATH yet but nixfiles'
+    # bashrc, which sources nix.sh from the profile: whether a login shell gets
+    # it.
     record INFO "a login shell in the box finds nvim at: $(in_box "${container_name}" 'bash --login -c "command -v nvim" 2>/dev/null' || echo 'nowhere')"
 
     # The generation the box last activated, as Home Manager records it in
@@ -362,7 +363,7 @@ run_host_copy() {
     local copy_log="${work_directory}/${variant}-copy.log"
     local copy_start
     copy_start="$(date +%s.%N)"
-    # --no-check-sigs: the generation and our own derivations are built here,
+    # --no-check-sigs: the generation and nixfiles' derivations are built here,
     # unsigned, and the volume's store would refuse them.
     if "${nix_command[@]}" copy --no-check-sigs --to "${store_url}" "${activation_package}" "${nix_package}" 2>"${copy_log}"; then
         record PASS "nix copy into the volume ($(seconds_since "${copy_start}"), $(du --summarize --human-readable "${nix_volume_directory}" | cut --fields 1))"

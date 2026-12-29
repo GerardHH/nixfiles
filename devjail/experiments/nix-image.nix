@@ -41,9 +41,10 @@ pkgs.dockerTools.streamLayeredImage {
     # schemas agree.
     includeNixDB = true;
     # Every file stays owned by root, dockerTools' default, so that the box
-    # owns the store. Rootless podman keeps an image's root as me on disk, and
-    # keep-id shows me as the box's uid. It doesn't remap an image mounted with
-    # --mount type=image as it remaps the container's own root: the first run
-    # (2026-12-19) built the files as uid 1000, which podman kept as subuid
-    # 100999, and the box saw them as 999, so it couldn't take the store's lock.
+    # owns the store. Rootless podman keeps an image's root as the host's
+    # user on disk, and keep-id shows that user as the box's uid. It doesn't
+    # remap an image mounted with --mount type=image as it remaps the
+    # container's own root: the first run (2026-12-19) built the files as uid
+    # 1000, which podman kept as subuid 100999, and the box saw them as 999, so
+    # it couldn't take the store's lock.
 }

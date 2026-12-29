@@ -1,0 +1,97 @@
+"""devjail's subcommands: which module runs each, and the exit status.
+
+A port of launcher.sh, not finished: push and popup are still that script's
+(step 4.8 in docs/devjail.md). `devjail --help`
+says what each command does (command_line.py), "The launcher" in
+devjail/README.md how and why.
+
+Files, outside any checkout, so no box can write them:
+  ~/.config/devjail/settings.json      the settings (settings.py)
+  ~/.local/state/devjail/checkouts     every checkout that has had a box
+                                       (checkouts_list.py)
+  ~/.local/state/devjail/exit-watch.log
+                                       what the exit watch did for a launcher
+                                       that ended during a shell, whose pane is
+                                       gone (exit_watch.py)
+"""
+
+import argparse
+import os
+
+from command_line import parse_arguments
+from errors import DevjailError
+
+
+def main(command_arguments: list[str]) -> int:
+    """Runs the launcher, and returns its exit status."""
+    options = parse_arguments(command_arguments)
+    if options.subcommand == "init":
+        _print_host_shell_guard()
+        return 0
+    return _run_with_messages(options)
+
+
+def _print_host_shell_guard() -> None:
+    """Prints host-shell.bash, from the devjail folder above this one."""
+    launcher_folder = os.path.dirname(os.path.realpath(__file__))
+    guard_path = f"{os.path.dirname(launcher_folder)}/host-shell.bash"
+    with open(guard_path) as guard_file:
+        print(guard_file.read(), end="")
+
+
+def _run_with_messages(options: argparse.Namespace) -> int:
+    """Runs any subcommand but init, and logs the error that ends it.
+
+    The modules are imported in here, not at the top: every new host shell
+    runs init, which has no use for them, and logging takes long to load.
+    """
+    import console
+    import signals
+
+    console.set_up_messages()
+    try:
+        return _run_subcommand(options)
+    # OSError: what the system refuses, such as a settings file without read
+    # permission or a program that isn't there. Its text names the file.
+    except (DevjailError, OSError) as error:
+        console.log.error("%s", error)
+        return 1
+    except signals.EndedBySignal as ending:
+        signals.end_by_signal(ending.signal_number)
+
+
+def _let_ctrl_c_end_the_launcher() -> None:
+    """Ends the launcher on Ctrl+C like any program, without a traceback.
+
+    At sudo's password question, for example. For the subcommands that have
+    nothing to undo; entering a box has (signals.py).
+    """
+    import signal
+
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
+def _run_subcommand(options: argparse.Namespace) -> int:
+    """Runs the subcommand, or the box itself without one."""
+    if options.subcommand is None:
+        import signals
+        import start
+
+        signals.raise_on_signals()
+        return start.enter_box(options.box_command)
+
+    import upkeep
+
+    _let_ctrl_c_end_the_launcher()
+    match options.subcommand:
+        case "lock":
+            upkeep.lock_checkout(options.checkout)
+        case "unlock":
+            upkeep.unlock_checkout(options.checkout)
+        case "remove":
+            upkeep.remove_checkout(options.checkout, skip_question=options.yes)
+        case unported_subcommand:
+            raise DevjailError(
+                f"{unported_subcommand} isn't ported yet: use launcher.sh"
+            )
+    return 0

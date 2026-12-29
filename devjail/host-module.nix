@@ -24,13 +24,13 @@ in
                 writes (programs.bash), after the prompt's own setup. It keeps
                 the host's git in a checkout that has had a box from running
                 what the box planted there. Without programs.bash, put
-                `eval "$(devjail init bash)"` in your own ~/.bashrc instead,
+                `eval "$(devjail init bash)"` in ~/.bashrc by hand instead,
                 after anything that sets PROMPT_COMMAND.
             '';
         };
         nixImage = lib.mkOption {
             type = lib.types.str;
-            example = "/home/me/dotfiles#nix-image-rust";
+            example = "/home/user/dotfiles#nix-image-rust";
             description = ''
                 Flake installable of the /nix image every box gets, made with
                 lib.mkNixImage. A string, not a store path: the launcher
@@ -89,8 +89,8 @@ in
                 ;
         };
         # mkAfter: after the prompt themes' own lines (oh-my-posh, starship),
-        # as the guard must be the last entry of PROMPT_COMMAND. Harmless
-        # where programs.bash is off, as nothing reads it then.
+        # as the guard must be the last entry of PROMPT_COMMAND. Without
+        # effect where programs.bash is off, as nothing reads it then.
         programs.bash.initExtra = lib.mkIf cfg.enableBashIntegration (
             lib.mkAfter ''eval "$(${lib.getExe launcher} init bash)"''
         );

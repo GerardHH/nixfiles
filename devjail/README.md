@@ -1,7 +1,7 @@
 # devjail
 
-A container per project in which a coding agent and I work side by side, with
-the same tools, and in which the agent may do as it likes.
+A container per project in which the user and a coding agent work side by side,
+with the same tools, and in which the agent may do as it likes.
 
 Status (2026-12-20): designed; the Home Manager modules, the image function and
 their tests are built, and a first, simple launcher. What's done and what's next
@@ -20,14 +20,14 @@ Called "the devbox" until 2026-12-19, as older commits name it.
 - [Goals](#goals)
 - [Where it stands](#where-it-stands): decisions, open questions, experiments
 - [How it's meant to work](#how-its-meant-to-work)
-- [What we learned](#what-we-learned)
+- [Findings](#findings)
 
 ## Goals
 
 1. The agent is contained well enough to be trusted in "yolo" mode: no
    permission prompts.
 2. The agent has the tools and dependencies the project needs.
-3. I use the same tools through nvim, to interact, build and test.
+3. The user works with the same tools through nvim, to interact, build and test.
 4. Dependencies and agent differ per project. Work projects bring a
    dev-container and may only use Copilot. nixfiles uses Claude, which must be
    able to experiment with Nix. More kinds follow (a Rust project with Claude),
@@ -40,18 +40,18 @@ Called "the devbox" until 2026-12-19, as older commits name it.
 
 | Topic       | Decision                                                                                                              |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- |
-| Build       | Our own thin launcher; no existing project covers the goals ([survey](#existing-projects)).                           |
-| Language    | Python, standard library only; still bash, the port comes before the proxy ([why](../docs/devjail.md#plan), 4.8).     |
+| Build       | A thin launcher of its own; no existing project covers the goals ([survey](#existing-projects)).                      |
+| Language    | Python, standard library only; still bash in use, the port has begun ([why](../docs/devjail.md#plan), 4.8).           |
 | Boundary    | A container on rootless podman, not a VM ([why](#container-or-vm)).                                                   |
-| Who's in it | nvim, my shell and the agent together, in one container.                                                              |
+| Who's in it | nvim, the user's shell and the agent together, in one container.                                                      |
 | Front end   | agentic.nvim, driving Claude Code (`claude-agent-acp`) and Copilot CLI (`copilot --acp`) over ACP.                    |
 | Agents      | Copilot for work, Claude for personal projects, fixed per box.                                                        |
 | Checkout    | One per project, mounted into the box, nixfiles included.                                                             |
-| `.git`      | Writable in the box, so I can stage from nvim there, but for the files that make the host's git run something.        |
+| `.git`      | Writable in the box, so the user can stage from nvim there, but for the files that make the host's git run something. |
 | Credentials | No ssh keys in the box. Pushing goes through [a popup on the host](#credentials); signing is open.                    |
 | Agents' own | A simple agent config in the box: the container is the security, so no permission rules, no second sandbox.           |
 | Network     | None but a proxy with a list of hosts. The list is per project and kept outside the project's repository.             |
-| Proxy       | Squid, with glue of our own; not one we write ([why](#network)).                                                      |
+| Proxy       | Squid, with some glue; not one written for devjail ([why](#network)).                                                 |
 | Nix         | An image per profile, built on the host, mounted at `/nix` ([how](#starting-a-box)); never the host's store.          |
 | Shape       | A module of its own in nixfiles, used only through flake outputs ([how](#the-module)); later a repository of its own. |
 
@@ -76,8 +76,8 @@ Called "the devbox" until 2026-12-19, as older commits name it.
 
 ### To try
 
-podman doesn't run inside Claude's sandbox, so these are scripts for me to run
-on the host. Each can change the design.
+podman doesn't run inside Claude's sandbox, so these are scripts for the user to
+run on the host. Each can change the design.
 
 1. The proxy's unix socket with `--network=none` on podman 5.7.0, and Claude
    Code and Copilot CLI going through it, with a placeholder for a token in the
@@ -85,11 +85,11 @@ on the host. Each can change the design.
 2. Done (2026-12-18): the git mounts, with
    `devjail/experiments/try-git-mounts.sh`; what came of it is in
    [git](#git-in-a-shared-checkout).
-3. `nix build` and `home-manager build` with a store of its own under our
+3. `nix build` and `home-manager build` with a store of its own under devjail's
    seccomp profile. The least certain one: nix's build sandbox wants user
    namespaces, which the profile denies.
-4. A project's own image with our own `podman run` arguments: what its build and
-   tests miss.
+4. A project's own image with the launcher's own `podman run` arguments: what
+   its build and tests miss.
 5. The tmux popup on the host (built 2026-12-22): the pane's mark, `M-g`, the
    popup and a push from it, as tmux can't run in Claude's sandbox (no Unix
    sockets). The mark took the place of `pane_current_path`, which would give
@@ -111,31 +111,30 @@ on the host. Each can change the design.
    next store path held: nix removes what sits there before writing. So the
    host pipes its store into the box, and the box's nix imports it.
 8. The box's `/nix` as an image instead of a volume, with
-   `devjail/experiments/try-nix-image.sh`. dockerTools builds an image of
-   the closure with its store database
-   (`devjail/experiments/nix-image.nix`). podman loads it, and mounts its
-   `/nix` at `/nix`, writable into the container's own layer
-   (`--mount type=image,…,subpath=/nix,rw=true`). It replaces the import
+   `devjail/experiments/try-nix-image.sh`. dockerTools builds an image of the
+   closure with its store database (`devjail/experiments/nix-image.nix`). podman
+   loads it, and mounts its `/nix` at `/nix`, writable into the container's own
+   layer (`--mount type=image,…,subpath=/nix,rw=true`). It replaces the import
    (decided 2026-12-19): about 30 lines of Nix and 10 of bash in place of about
-   40 of bash. No
-   process on the host touches files a box can change, and every box shares one
-   image, as each writes to a layer of its own. The price: what a box adds to
-   its `/nix` goes when its container stops, and every start needs `activate`
-   again. Old images aren't the launcher's to clean up: I prune podman as a
-   whole now and then, as for all the other images (decided 2026-12-19).
+   40 of bash. No process on the host touches files a box can change, and every
+   box shares one image, as each writes to a layer of its own. The price: what a
+   box adds to its `/nix` goes when its container stops, and every start needs
+   `activate` again. Old images aren't the launcher's to clean up: the user
+   prunes podman as a whole now and then, as for all the other images (decided
+   2026-12-19).
 
    First run (2026-12-19, podman 5.7.0), _tested_:
    - The mount works: with `subpath=/nix` and `rw=true` the box sees
      `/nix/store` and `/nix/var`, and `podman run` takes 0.1 s with keep-id.
-   - Ownership doesn't: the image's files were uid 1000, and the box saw them
-     as 999, so nix couldn't take the store's lock, and nothing after that
-     worked. Rootless podman keeps an image's uid 1000 as subuid 100999, which
-     keep-id shows as 999. It remaps the container's own root for keep-id, but
-     not an image mounted this way. The fix, which the second run confirmed:
-     files owned by root in the image, dockerTools' default, which rootless
-     podman keeps as me, and keep-id shows as the box's uid. It leans on
-     podman leaving image mounts unmapped, so the launcher's self-check looks
-     at the store's owner.
+   - Ownership doesn't: the image's files were uid 1000, and the box saw them as
+     999, so nix couldn't take the store's lock, and nothing after that worked.
+     Rootless podman keeps an image's uid 1000 as subuid 100999, which keep-id
+     shows as 999. It remaps the container's own root for keep-id, but not an
+     image mounted this way. The fix, which the second run confirmed: files
+     owned by root in the image, dockerTools' default, which rootless podman
+     keeps as the host's user, and keep-id shows as the box's uid. It leans on
+     podman leaving image mounts unmapped, so the launcher's self-check looks at
+     the store's owner.
    - The image takes 3.6 GB of podman's storage, once for all boxes.
    - Building the stream script takes 8 to 9 s, loading 27 s, and loading the
      same image again 20 to 24 s: the stream re-reads every layer. So the
@@ -162,9 +161,9 @@ on the host. Each can change the design.
    - An updated image registers its one new path (455), and `activate` runs on
      it.
 
-9. Partly done (2026-12-20): a review from inside the first box, by Claude in
-   a box on `ubuntu:24.04` in a throwaway checkout, and the experiments it ran
-   with me. Its findings, and what was built for each (step 4.5 in
+9. Partly done (2026-12-20): a review from inside the first box, by Claude in a
+   box on `ubuntu:24.04` in a throwaway checkout, and the experiments it ran
+   with the user. Its findings, and what was built for each (step 4.5 in
    [`docs/devjail.md`](../docs/devjail.md#plan)):
    - **A planted repository runs on the host** (_tested_): the box built
      `fsmonitor-poc/.git` by hand (`HEAD`, `refs`, `objects`, and a `config`
@@ -179,42 +178,41 @@ on the host. Each can change the design.
      `safe.bareRepository = explicit` in nixfiles' gitconfig stops the bare
      layout everywhere, but not a nested `.git` (_tested_). The launcher's
      scan finds both layouts, at a start, a join and the last shell's exit.
-   - **What I review can be hidden:** `.git/info/exclude` is writable, so a
-     planted file can be left out of `git status` (not tested). Built
+   - **A change can be hidden from a review:** `.git/info/exclude` is writable,
+     so a planted file can be left out of `git status` (not tested). Built
      (2026-12-20): `.git/info` read-only, like `hooks`. Found while at it: a
-     skip-worktree or assume-unchanged mark in the index, which the box
-     writes when it stages, leaves a tracked file's changes out of
-     `git status` and `git diff`, while a switch of nixfiles builds them; the
-     launcher's scan warns about such marks. A new folder whose `.gitignore`
-     holds `*` hides itself from `git status` (`--ignored` shows it); it
-     doesn't reach a switch, which takes tracked files only.
+     skip-worktree or assume-unchanged mark in the index, which the box writes
+     when it stages, leaves a tracked file's changes out of `git status` and
+     `git diff`, while a switch of nixfiles builds them; the launcher's scan
+     warns about such marks. A new folder whose `.gitignore` holds `*` hides
+     itself from `git status` (`--ignored` shows it); it doesn't reach a switch,
+     which takes tracked files only.
    - **The git protections held** (_tested_): writing, truncating or removing
      `.git/config`, `chattr -i` (no `CAP_LINUX_IMMUTABLE`), changing or adding
      a hook, writing `commondir`, and renaming `.git` all failed. `rm -rf .git`
      removed everything writable (objects, refs, the index, logs) and kept the
-     protected files: lost local commits and what I staged, but nothing that
+     protected files: lost local commits and what was staged, but nothing that
      reaches the host or the forge, like removing the working tree.
    - **User namespaces** (_tested_): `unshare --user` works under podman's
      seccomp profile, with every capability inside the new namespace; mounting
      `proc` or an overlay there failed. `nix build` works (whether with nix's
-     own sandbox is to check). Our seccomp profile (step 5) changes both.
+     own sandbox is to check). devjail's seccomp profile (step 5) changes both.
    - **The network** (_tested_): the LAN answers (the router's admin page).
      Through `host.containers.internal`, a server on the host that listens on
      all addresses answered, one on `127.0.0.1` only refused: so the host's
      loopback is closed, its other services are open to the box.
    - **Also reported:** the model's token in the home volume; the home volume
      keeping what the agent changes there across boxes; no memory or CPU limit
-     (`memory.max` is `max`, `pids.max` 2048); the host's name in
-     `/etc/hosts`. Built (2026-12-20): `--memory` with `--memory-swap` the
-     same, `--pids-limit 2048`, and `--no-hosts`. The memory: `memoryLimit`,
-     else the host's but `hostMemoryReserveGiB` (6 by default, proposed: 24
-     of 30 GiB here), as a build that runs out of memory fails. The reserve
-     isn't kept free: what the host takes beyond it while the box is at its
-     limit goes to swap (16 GiB here). The box gets no swap (proposed): a
-     build that swaps on a laptop crawls, and failing tells me sooner. No CPU
-     limit (decided 2026-12-23): a build that takes every core costs the
-     host time only; a setting that leaves the host a few cores could come
-     later.
+     (`memory.max` is `max`, `pids.max` 2048); the host's name in `/etc/hosts`.
+     Built (2026-12-20): `--memory` with `--memory-swap` the same,
+     `--pids-limit 2048`, and `--no-hosts`. The memory: `memoryLimit`, else the
+     host's but `hostMemoryReserveGiB` (6 by default, proposed: 24 of 30 GiB
+     here), as a build that runs out of memory fails. The reserve isn't kept
+     free: what the host takes beyond it while the box is at its limit goes to
+     swap (16 GiB here). The box gets no swap (proposed): a build that swaps on
+     a laptop crawls, and a failure shows the problem sooner. No CPU limit
+     (decided 2026-12-23): a build that takes every core costs the host time
+     only; a setting that leaves the host a few cores could come later.
    - **The default image** (`ubuntu:24.04`) lacks git, curl, python and CA
      certificates (`/etc/ssl/certs`), so nix in the box can't fetch from the
      cache. Claude's login worked. For Rust it has no toolchain, C compiler,
@@ -229,7 +227,7 @@ on the host. Each can change the design.
 ```mermaid
 flowchart LR
     subgraph host["Host: holds the secrets"]
-        me(["Me"])
+        user(["User"])
         tmux["tmux"]
         launcher["Launcher"]
         settings["Project settings"]
@@ -249,7 +247,7 @@ flowchart LR
     end
     internet["Internet: listed hosts only"]
 
-    me --> tmux
+    user --> tmux
     tmux --> launcher
     launcher -->|starts| box
     settings --> launcher
@@ -258,17 +256,17 @@ flowchart LR
     agent -->|unix socket| proxy
     nvim -->|unix socket| proxy
     proxy --> internet
-    credentials -.->|"git push, on my key press"| internet
+    credentials -.->|"git push, on the user's key press"| internet
 ```
 
 Two rules carry the design:
 
 - **No secrets inside.** Whatever is in the box, the agent can read and send
   out. One exception to settle: the model's own token.
-- **Nothing the agent writes runs on the host** before I've read it.
+- **Nothing the agent writes runs on the host** before the user has read it.
 
-The agent and I share one container and one user. So there is no "only for me"
-in a box: what my shell can use, the agent can use.
+The agent and the user share one container and one uid. So there is no "only for
+the user" in a box: what the user's shell can use, the agent can use.
 
 ### Starting a box
 
@@ -283,12 +281,12 @@ flowchart TD
     workSign -->|no| config
     variant --> config{"Own .devcontainer?"}
     config -->|no| image["Default image"]
-    config -->|yes| changed{"Changed since<br/>I confirmed it?"}
+    config -->|yes| changed{"Changed since<br/>it was confirmed?"}
     changed -->|yes| confirm["Show the diff, ask"]
     changed -->|no| build["Build from the confirmed copy"]
     confirm --> build
     image --> run
-    build --> run["podman run<br/>with our own arguments only"]
+    build --> run["podman run<br/>with the launcher's own arguments only"]
     run --> check["Self-check inside the box"]
     check --> shell(["Shell, nvim, agent"])
 ```
@@ -298,32 +296,31 @@ profile), so one launcher serves all.
 
 With one, the launcher takes the image the project defines and nothing else:
 
-- The build runs from a copy of `.devcontainer/` that I confirmed, and asks
-  again when it changes, as the agent can edit it. Credentials the build needs
-  stay in the build.
-- The box runs through `podman run` on that image, with our own arguments. Not
-  `devcontainer up --override-config`: that replaces the project's config, but
-  mounts and privileges in the image's `devcontainer.metadata` label still get
-  in (_tested_).
+- The build runs from a copy of `.devcontainer/` that the user confirmed, and
+  asks again when it changes, as the agent can edit it. Credentials the build
+  needs stay in the build.
+- The box runs through `podman run` on that image, with the launcher's own
+  arguments. Not `devcontainer up --override-config`: that replaces the
+  project's config, but mounts and privileges in the image's
+  `devcontainer.metadata` label still get in (_tested_).
 - `initializeCommand` never runs: it would on the host (_tested_, CLI 0.87.0).
 - What the project needs to work is kept: `containerEnv`, `postCreateCommand`.
 
-Our own arguments:
+The launcher's own arguments:
 
-- Every capability dropped, `no-new-privileges`, a seccomp profile of our own
-  that denies user namespaces (podman's default allows them). Seccomp filters
-  the system calls a process may make, set at the start and binding on all in
-  the box. Most container escapes are kernel bugs reached through calls a
+- Every capability dropped, `no-new-privileges`, a seccomp profile of devjail's
+  own that denies user namespaces (podman's default allows them). Seccomp
+  filters the system calls a process may make, set at the start and binding on
+  all in the box. Most container escapes are kernel bugs reached through calls a
   program rarely needs; a user namespace makes a process root in a world of its
-  own, which opens kernel code that is otherwise root's only. The price:
-  nothing that needs one works in the box (bwrap, nix's build sandbox,
-  Chromium's sandbox); cargo and rustc don't. The self-check: `unshare --user
-  true` fails.
+  own, which opens kernel code that is otherwise root's only. The price: nothing
+  that needs one works in the box (bwrap, nix's build sandbox, Chromium's
+  sandbox); cargo and rustc don't. The self-check: `unshare --user true` fails.
 - `--network=none`, plus the proxy's socket.
 - No Docker or podman socket, no host paths but the project, no X11 or Wayland
   socket: with either, the agent could read the host's clipboard.
-- A self-check in the new box confirms that all of these hold: a box set up
-  wrong is the easiest one to get out of.
+- A self-check in the new box confirms that all of these hold; the launcher
+  stops a box where one doesn't.
 
 The box's shell runs in a pane of the host's tmux, so there's no tmux in the box
 (proposed). That pane is a way to the clipboard too: tmux 3.7b answers a
@@ -332,7 +329,8 @@ program's clipboard read (OSC 52) with its newest paste buffer, as
 `config/tmux/tmux.conf` (its source). So the agent could read what was last
 copied in tmux, or through it in another box. So `get-clipboard` is `off` in
 `tmux.conf` (2026-12-12), and the self-check asks for the clipboard to see that
-nothing answers. Pasting stays Ctrl+Shift+V, where I decide what goes in.
+nothing answers. Pasting stays Ctrl+Shift+V, where the user decides what goes
+in.
 
 The profile reaches the box as an image of its own, mounted at `/nix` (decided
 2026-12-19, _tested_ with "To try" 8), built on the host, never fetched from the
@@ -354,12 +352,12 @@ internet in the box:
      change.
    - Every box shares the image (3.6 GB once): each writes into a layer of its
      own, and a box doesn't see what another added (_tested_).
-   - The image's files are root's. Rootless podman keeps those as me, and
-     keep-id (with `--user` set to my uid) shows them as the box's uid, so the
-     box owns its store and can add to it, as the nixfiles box must
-     (_tested_). podman doesn't remap an image mounted this way for keep-id,
-     as it remaps the container's own root; that's what this leans on, so the
-     self-check looks at the store's owner.
+   - The image's files are root's. Rootless podman keeps those as the host's
+     user, and keep-id (with `--user` set to that user's uid) shows them as the
+     box's uid, so the box owns its store and can add to it, as the nixfiles box
+     must (_tested_). podman doesn't remap an image mounted this way for
+     keep-id, as it remaps the container's own root; that's what this leans on,
+     so the self-check looks at the store's owner.
    - What a box adds to `/nix` goes when it stops (_tested_), so the launcher
      runs a new container every time (`podman run --rm`).
    - The cost: nothing extra once the image is loaded. The first start after
@@ -380,7 +378,7 @@ internet in the box:
      builds the user environment (`nix-env -i`) every time, as the last one
      went with the container's writes. podman's own seccomp profile allows
      user namespaces, even with every capability dropped (_tested_), so nix's
-     build sandbox was there; under ours it won't be ("To try" 3).
+     build sandbox was there; under devjail's it won't be ("To try" 3).
    - nix in the box warns on every command that there's no internet access.
      Harmless.
 4. A shell in the box doesn't find the profile's programs yet (_tested_): the
@@ -406,14 +404,14 @@ there.
 
 Why not let `install.sh` set up Nix in each box instead (considered 2026-12-08):
 every box would need the installer's host, the nix cache and GitHub on its list;
-our own derivations (the Home Manager generation, the plugin directory) would
-build in the box, which runs into nix's build sandbox under our seccomp profile
-("To try" 3); a box can't be root, so it needs a single-user install, a second
-path beside the host's; and every project would download and build the whole
-profile, after every `nix-update.sh` too. Nor a volume shared between projects:
-its store is writable in the box, so one project's agent could plant paths for
-another's. The image's layers can be shared, as each box writes into a layer of
-its own.
+nixfiles' own derivations (the Home Manager generation, the plugin directory)
+would build in the box, which runs into nix's build sandbox under devjail's
+seccomp profile ("To try" 3); a box can't be root, so it needs a single-user
+install, a second path beside the host's; and every project would download and
+build the whole profile, after every `nix-update.sh` too. Nor a volume shared
+between projects: its store is writable in the box, so one project's agent could
+plant paths for another's. The image's layers can be shared, as each box writes
+into a layer of its own.
 
 Now `install.sh` does a full switch on every start.
 
@@ -472,8 +470,8 @@ How it's set up:
 - The proxy runs in a container of its own, passes only the listed hosts, and
   logs every decision.
 - **Shadow mode** builds the list: the same box, with the proxy allowing
-  everything and logging what it would have refused. With my own work, not with
-  an agent running free.
+  everything and logging what it would have refused. For the user's own work,
+  not for an agent running free.
 - **Addresses are checked too.** A listed name can be made to point at the host
   or the LAN, so the proxy looks the name up once, refuses private addresses
   unless the project lists them, and connects to the address it checked.
@@ -481,7 +479,7 @@ How it's set up:
   own, passes only the chat paths and adds the token. On the list, it would be a
   place to upload to: with someone else's key, the same host stores files.
 - A refusal says why and which setting would allow it, and the agent can read
-  the list, so it doesn't waste turns. Only I can change it.
+  the list, so it doesn't waste turns. Only the user can change it.
 - A box starts only after its self-check: the proxy answers, a direct connection
   doesn't.
 - Tools that ignore `HTTPS_PROXY` fail. What a list of hosts can't stop is an
@@ -490,15 +488,15 @@ How it's set up:
 - No nix daemon socket: the daemon builds fixed-output derivations outside the
   box, with the host's network, around any list.
 
-Nearly every agent sandbox we looked at works this way (2026-12-01, from their
+Nearly every agent sandbox looked at works this way (2026-12-01, from their
 documentation). Borrowed: no network plus a unix socket from Claude Code's
 sandbox and OpenShell, the address check from Claude Code's, shadow mode and the
 model's API as a service from nix-gizmos' agent-vm, the token outside for
 Copilot from GitHub's agent firewall.
 
 Which proxy (decided 2026-12-18): Squid, which GitHub's agent firewall uses, and
-which nixpkgs has. Not one we write. By its documentation (_to try_ with step
-6):
+which nixpkgs has. Not one written for devjail. By its documentation (_to try_
+with step 6):
 
 - **The list** without opening TLS: an `https` connection starts with a
   `CONNECT` that names the host, and Squid allows or refuses by that name
@@ -506,7 +504,7 @@ which nixpkgs has. Not one we write. By its documentation (_to try_ with step
 - **The address check:** Squid looks the name up itself and connects to the
   address it found, so a rule that denies private ranges (`dst`) holds.
 - **Shadow mode:** allow everything; its access log has every host asked for.
-- **What stays ours** is glue: its config per project, generated from the
+- **What devjail adds** is glue: its config per project, generated from the
   project's settings, and the socket. Squid listens on TCP, so a `socat` beside
   it serves the unix socket, and one in the box turns `127.0.0.1:3128` back into
   it.
@@ -558,8 +556,8 @@ flowchart LR
 ```
 
 - Never mounted into a box, so the agent can't widen its own list. In the
-  nixfiles box it can edit the source, which has no effect until I switch, with
-  the diff in front of me.
+  nixfiles box it can edit the source, which has no effect until the user
+  switches, after reviewing the diff.
 - Work's part can't be in nixfiles, which is public, nor go through a Nix
   string, as the store is world-readable. It goes in the private repository.
 - Found by the project's resolved path, so a symlink can't hide a work folder.
@@ -571,8 +569,8 @@ flowchart LR
 
 Company code and secrets go only to a model under the company's contract:
 Copilot through the work org's seat, Claude only if work has a contract for it.
-My own Claude subscription and personal Copilot are for personal projects. It's
-fixed per box, not per prompt, so picking wrong can't happen.
+The user's own Claude subscription and personal Copilot are for personal
+projects. It's fixed per box, not per prompt, so picking wrong can't happen.
 
 - A variant is a profile, in place of the one `container` profile now: a shared
   devjail module (nvim, agentic.nvim, shell, agents) plus a small module with
@@ -610,7 +608,7 @@ git status, commits and staging a hunk as gitsigns does all work:
 - **`.git/hooks` and a `commondir` holding `.`, read-only.** Writes fail with
   "Read-only file system", renaming or removing them with "Device or resource
   busy". `.git/info` too (2026-12-20; _to try_ in a box): its `exclude`
-  could hide a planted file from my review, its `attributes` and `grafts`
+  could hide a planted file from a review, its `attributes` and `grafts`
   change what a diff or the log shows.
 - **`.git/config` with `chattr +i` on the host**, and no mount. A mount on it
   doesn't hold: git on the host replaces the file at every config write (a lock
@@ -623,7 +621,7 @@ git status, commits and staging a hunk as gitsigns does all work:
   - `devjail lock` once per project, which runs `sudo chattr +i` on it. The
     launcher checks the flag at each start (`lsattr`, no sudo) and stops with
     that command when it's missing. It never sets the flag by itself, so
-    root is asked for only when I ask for a lock (2026-12-20).
+    root is asked for only when the user asks for a lock (2026-12-20).
   - A deliberate change: `devjail unlock`, the change, `devjail lock`. The
     change replaces the file, so the flag goes on after it. `unlock` is
     refused while the checkout's box runs, and the launcher starts no box
@@ -652,14 +650,14 @@ git status, commits and staging a hunk as gitsigns does all work:
   branch.
 
 Not taken for the config: a check at the launcher's exit (the box stays up all
-day while I use git in a host pane, whose prompt runs `git status` long before),
-a `git` wrapper on the host that compares the config before each run (more code
-on every git call, and a bug in it breaks git on the host), and the popup
-mounting the file again after its own writes (covers only those).
+day while the user runs git in a host pane, whose prompt runs `git status` long
+before), a `git` wrapper on the host that compares the config before each run
+(more code on every git call, and a bug in it breaks git on the host), and the
+popup mounting the file again after its own writes (covers only those).
 
 What that leaves, and what to do about it:
 
-- A new repository in a subfolder runs its config when I `cd` there
+- A new repository in a subfolder runs its config after a `cd` there
   (_tested_), as a `.git` or a bare layout. `host-shell.bash`, loaded by
   `eval "$(devjail init bash)"` in the host's `~/.bashrc` after the prompt's
   setup (2026-12-22; the host module adds that line to Home Manager's bashrc,
@@ -668,9 +666,9 @@ What that leaves, and what to do about it:
   (_tested_ 2026-12-20). It does so in every checkout listed in
   `~/.local/state/devjail/checkouts`, which the launcher writes before a box
   first sees one and never prunes, as what a box planted stays after it
-  stops. A `GIT_DIR` of my own it leaves alone; the exported
+  stops. A `GIT_DIR` the user set it leaves alone; the exported
   `DEVJAIL_GIT_PIN` tells a shell started from a pinned one (the panes of a
-  tmux server started there) that the pin isn't mine. The price: git there
+  tmux server started there) that the pin isn't the user's. The price: git there
   sees only the checkout's own repository, from a submodule's folder too. Every
   name the guard leaves in the shell starts with `DEVJAIL` (`__devjail` for its
   functions). Not covered: a
@@ -684,7 +682,7 @@ What that leaves, and what to do about it:
   `git diff` went into it and ran its config. No `.gitmodules` needed. A real
   submodule is no safer: its config in `.git/modules/<name>` is the box's to
   write. So with the pin the guard adds settings, through `GIT_CONFIG_COUNT`
-  after any entries of my own and taken off again outside the checkout
+  after any entries the user set and taken off again outside the checkout
   (2026-12-22): `diff.ignoreSubmodules=dirty`, under which status and diff
   compare a submodule's commit with its gitlink from its refs and never run
   git in its work tree (`untracked` and `none` do, _tested_), so a moved
@@ -694,20 +692,20 @@ What that leaves, and what to do about it:
   below). In `tests/host-shell-test.sh`. The launcher's scan finds a nested
   `.git`, but only at a start, a join and the last shell's exit, and a real
   submodule's `.git` file would make it warn at every start.
-  - Proposed (2026-12-22), for real submodules: an inventory of the
-    repositories in the checkout besides its own (those in `.git/modules`, a
-    nested `.git` or bare layout), with a hash of each one's config and hooks,
-    kept in devjail's state on the host. The scan then warns only about what
-    differs from it: a repository that's new, gone, or has another config or
-    hooks. Taken at `devjail lock`, as adding or initialising a submodule
-    writes `.git/config` and so happens on the host while unlocked anyway;
-    for a checkout locked before, at its first start. Compared at each start,
-    join and last exit, and by the popup before it runs git. Open: whether a
-    difference at a start refuses the box until I've looked (and accept it
-    with a new inventory), or only warns, as at a join. Later, so the host can
-    fetch and push a submodule itself: `devjail lock` makes each one's config
-    immutable too, and the launcher mounts its `hooks` and `info` read-only,
-    as for the checkout's own.
+  - Proposed (2026-12-22), for real submodules: an inventory of the repositories
+    in the checkout besides its own (those in `.git/modules`, a nested `.git` or
+    bare layout), with a hash of each one's config and hooks, kept in devjail's
+    state on the host. The scan then warns only about what differs from it: a
+    repository that's new, gone, or has another config or hooks. Taken at
+    `devjail lock`, as adding or initialising a submodule writes `.git/config`
+    and so happens on the host while unlocked anyway; for a checkout locked
+    before, at its first start. Compared at each start, join and last exit, and
+    by the popup before it runs git. Open: whether a difference at a start
+    refuses the box until the user has looked (and accepted it with a new
+    inventory), or only warns, as at a join. Later, so the host can fetch and
+    push a submodule itself: `devjail lock` makes each one's config immutable
+    too, and the launcher mounts its `hooks` and `info` read-only, as for the
+    checkout's own.
 - `git rebase --continue` on the host runs commands from a todo list in `.git`:
   finish in the box what was started there.
 - A `core.hooksPath` inside the project: the launcher refuses it.
@@ -740,15 +738,15 @@ What that leaves, and what to do about it:
   (an agent's project settings can hold hooks, written from the box).
 - The host's clipboard: programs in the box can set it through the terminal (OSC
   52), so look at what gets pasted into a host shell.
-- The agent can stage and commit, so "staged means I accepted it" isn't
-  enforced. It's a rule for the agent, and for nixfiles I review the diff
-  before a switch, whatever was committed.
+- The agent can stage and commit, so "staged means accepted" isn't enforced.
+  It's a rule for the agent, and for nixfiles the user reviews the diff before a
+  switch, whatever was committed.
 
 ### Credentials
 
 Pushing and fetching need an ssh key, and in some projects committing needs a
-signing key. Everything else git does is local. As the checkout is shared, what
-I commit in the box is there for the host at once.
+signing key. Everything else git does is local. As the checkout is shared,
+what's committed in the box is there for the host at once.
 
 | Option                                      | Exposure                                                                                                                                      | Convenience                |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
@@ -766,8 +764,8 @@ binding in the host's tmux reads the mark and opens `tmux display-popup` running
 `devjail push` on the host, with the host's keys; in a pane without the mark it
 says there's no box. The popup closes on Enter once the push is done. The agent
 can't press the key or set the mark, as it has no way to the host's tmux. In
-nixfiles the binding is `M-g` in `config/tmux/tmux.conf`, elsewhere one line of
-one's own:
+nixfiles the binding is `M-g` in `config/tmux/tmux.conf`, elsewhere one line to
+add by hand:
 `bind -n M-g run-shell -b 'devjail popup "#{client_name}" "#{pane_id}"'`.
 `devjail push` also works in a host shell in the checkout.
 
@@ -784,17 +782,17 @@ What `devjail push` does, taking nothing the box can fake:
   none of its branches), with their authors; `d` and `s` show them with diff or
   stat in `less`, `p` pushes, anything else doesn't (`y` too, which pushed
   until 2026-12-22).
-- A branch the remote has at a commit ours lacks, after an amend or a rebase
-  in the box, or someone else's push: the summary says it needs a force push
-  and lists what the remote's branch loses; `r` shows the two as a
+- A branch the remote has at a commit the local one lacks, after an amend or a
+  rebase in the box, or someone else's push: the summary says it needs a force
+  push and lists what the remote's branch loses; `r` shows the two as a
   `git range-diff` in `less`; `P` pushes it, while `p` says it needs `P` and
-  asks again (built 2026-12-22). A separate key, so pushing out of habit
-  never overwrites. `P` on a fast-forward pushes it as `p` does. On the
-  remote's default branch, as its own `HEAD` names it (`ls-remote
-  --symref`), not the box's `refs/remotes`, the summary adds a warning, and
-  `P` works as on any branch. Refused there at first (2026-12-22), which
-  blocked amending on `main` in tsk, where `main` is the only branch; a
-  forge's branch protection guards shared ones.
+  asks again (built 2026-12-22). A separate key, so pushing out of habit never
+  overwrites. `P` on a fast-forward pushes it as `p` does. On the remote's
+  default branch, as its own `HEAD` names it (`ls-remote --symref`), not the
+  box's `refs/remotes`, the summary adds a warning, and `P` works as on any
+  branch. Refused there at first (2026-12-22), which blocked amending on `main`
+  in tsk, where `main` is the only branch; a forge's branch protection guards
+  shared ones.
 - Pushes that commit by its hash to `refs/heads/<branch>`, with
   `--force-with-lease` on the remote's state it showed (none, for a new
   branch), so a remote that moved meanwhile refuses, a force push included.
@@ -822,7 +820,7 @@ What `devjail push` does, taking nothing the box can fake:
 - Not yet: signing (below), Git LFS and submodules. A race left:
   between its checks and git's writes the box could swap a folder in `.git`
   for a symlink, timed just so.
-- lazygit later, a script of our own first (2026-12-22): lazygit reads
+- lazygit later, devjail's own script first (2026-12-22): lazygit reads
   `<git dir>/lazygit.yml`, which the box can write, and `.lazygit.yml` in
   every folder above the repository up to `/`, skipping those tracked by an
   enclosing repository (its source, `getPerRepoConfigFiles` in
@@ -845,17 +843,17 @@ What `devjail push` does, taking nothing the box can fake:
     `config/lazygit/config.yml` alone.
   - That file turns off what opens a host program on the checkout
     (2026-12-23):
-    - `e` (`os.edit`) would start the host's nvim on files the box wrote.
-      With our config, nvim starts language servers that run the project's
-      code: rust-analyzer runs `build.rs` and proc macros, and lua_ls runs
-      the plugin a `.luarc.json` names. It runs as me, outside any box. Our
-      config has no `exrc` or direnv (checked 2026-12-23), but every plugin
+    - `e` (`os.edit`) would start the host's nvim on files the box wrote. With
+      nixfiles' config, nvim starts language servers that run the project's
+      code: rust-analyzer runs `build.rs` and proc macros, and lua_ls runs the
+      plugin a `.luarc.json` names. It runs as the host's user, outside any box.
+      That config has no `exrc` or direnv (checked 2026-12-23), but every plugin
       that reacts to a file is more of the same.
     - A bare nvim (`nvim --clean`, modelines off) closes most of that: no
-      config, plugins or language servers. What's left: nvim's own parsers
-      on files the box wrote, and `:w` writing through a link the box put in
-      place of a file, to wherever it points on the host. And it's an nvim
-      without my config.
+      config, plugins or language servers. What's left: nvim's own parsers on
+      files the box wrote, and `:w` writing through a link the box put in place
+      of a file, to wherever it points on the host. And it's an nvim without the
+      user's config.
     - Proposed instead: `e` opens the file in the box, where running the
       project's code is fine. The popup runs `podman exec --tty` of the
       box's nvim on that path, which is the same in the box. Better still,
@@ -877,7 +875,7 @@ What `devjail push` does, taking nothing the box can fake:
 
 ```mermaid
 sequenceDiagram
-    actor Me
+    actor User
     box rgba(137, 180, 250, 0.25) The box: one container
         participant Nvim as nvim
         participant Agent as Agent
@@ -888,15 +886,15 @@ sequenceDiagram
     end
     participant Forge
 
-    Me->>Nvim: prompt
+    User->>Nvim: prompt
     Nvim->>Agent: ACP
     Agent->>Checkout: edit files
-    Me->>Nvim: review the changes
+    User->>Nvim: review the changes
     Nvim->>Checkout: stage, commit (hooks run here, no keys needed)
-    Me->>Popup: Alt key in the host's tmux
+    User->>Popup: Alt key in the host's tmux
     Popup->>Checkout: read the commits (same files, on the host)
-    Popup->>Me: commits about to be pushed
-    Me->>Popup: confirm
+    Popup->>User: commits about to be pushed
+    User->>Popup: confirm
     opt The project signs its commits
         Popup->>Checkout: sign them, with the host's key
     end
@@ -908,10 +906,10 @@ sequenceDiagram
   readline's `glob-complete-word`.
 - Fetching: every push fetches first; with nothing to push, that's all it does.
 
-Signing doesn't go in the box either. A signature says a commit is mine, and
-with the key or its agent in reach, the coding agent could sign anything as me.
-Limiting the key, as for pushing, doesn't help: signing is the very thing it
-would be allowed to do. So the host signs before pushing (proposed):
+Signing doesn't go in the box either. A signature says a commit is the user's,
+and with the key or its agent in reach, the coding agent could sign anything as
+the user. Limiting the key, as for pushing, doesn't help: signing is the very
+thing it would be allowed to do. So the host signs before pushing (proposed):
 
 - Commits in the box are unsigned, made with the hooks, and the host signs the
   ones not pushed yet, after showing them. `git commit-tree -S` per commit and
@@ -922,7 +920,7 @@ would be allowed to do. So the host signs before pushing (proposed):
 - The box needs signing off, else a commit fails there (_tested_): through
   `GIT_CONFIG_COUNT`, as that also overrides the project's read-only
   `.git/config`.
-- I sign what the agent wrote too, so the diff comes first.
+- The signature covers what the agent wrote too, so the diff comes first.
 
 Committing on the host instead, in the popup, would rewrite nothing, but
 pre-commit would then run on the host, or not at all (see
@@ -975,8 +973,8 @@ The container is the security, so the agents' config in a box stays simple:
 
 Installed from nixpkgs, through the profile: Claude Code (its wrapper brings its
 own dependencies), `claude-agent-acp` (0.36.1) and `github-copilot-cli` (1.0.61
-in our nixpkgs). The images need nothing. nvim on the host stays, without the
-agent plugins; one nvim config for both, with a flag from the profile, as
+in nixfiles' nixpkgs). The images need nothing. nvim on the host stays, without
+the agent plugins; one nvim config for both, with a flag from the profile, as
 `nix_languages.lua` does for languages.
 
 agentic.nvim itself, why it was chosen and what it does with permissions: "How I
@@ -1004,9 +1002,9 @@ folder of its own, and nixfiles uses it only the way a stranger would.
   nixfiles' pins. `nix flake check ./devjail` on its own would write one,
   with pins of its own; it gets one when it's published.
 - **Its outputs** (built 2026-12-19 in step 4.2, but the launcher):
-  - `homeModules.devjail` (`home-module.nix`): what every box's profile
-    needs, nothing of ours. nix in `home.packages`, the same package the
-    image takes along, so `nix.sh` is in `~/.nix-profile/etc/profile.d`; and a
+  - `homeModules.devjail` (`home-module.nix`): what every box's profile needs,
+    nothing of nixfiles' own. nix in `home.packages`, the same package the image
+    takes along, so `nix.sh` is in `~/.nix-profile/etc/profile.d`; and a
     `.bash_profile` that reads `.bashrc`, unless Home Manager's own
     `programs.bash` writes one. Boxes only: on a host with a single-user
     install, nix-env would refuse a second nix in the same profile.
@@ -1025,9 +1023,18 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     store paths of the two, for `activate` and the `PATH` it needs).
   - `checks.x86_64-linux` (`tests/checks.nix`), see Tests below.
   - `packages.x86_64-linux.devjail` (`launcher.sh`, `launcher.nix`; built
-    2026-12-20): the launcher, as `writeShellApplication` (which runs
-    shellcheck at the build), with its tools on its `PATH` (jq, git,
-    `lsattr`); podman and nix stay the host's own.
+    2026-12-20): the launcher, as `writeShellApplication` (which runs shellcheck
+    at the build), with its tools on its `PATH` (jq, git, `lsattr`); podman and
+    nix stay the host's own. Its port to Python is in `launcher/`, not packaged
+    yet (2026-12-29; step 4.8 of [`docs/devjail.md`](../docs/devjail.md#plan)).
+    `devjail.py` is the program, `command_line.py` its arguments and help
+    (argparse), `main.py` runs the subcommand, then a module per part:
+    `start.py` enters a box, `new_box.py` sets one up, `shell.py` runs the
+    shell, `leaving.py` and `exit_watch.py` see to the way out. `push` and
+    `popup` aren't in it yet. The program's first line has Python take nothing
+    from the checkout it starts in, which the box can write (`-I`), nor any
+    package beside the standard library (`-S`). Without `-I` it refuses to run.
+    `pyproject.toml` has the settings of black, ruff, mypy and pyright.
   - `homeModules.host` (`host-module.nix`, 2026-12-20): the host's side.
     `devjail.enable` puts the launcher on `PATH`; `devjail.nixImage` (the
     flake installable of the boxes' `/nix` image, evaluated at each start),
@@ -1035,14 +1042,14 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     `~/.config/devjail/settings.json`, written by a switch only.
     `devjail.enableBashIntegration` (on by default, 2026-12-22) adds
     `eval "$(devjail init bash)"` at the end of Home Manager's bashrc; without
-    `programs.bash`, that line goes in one's own `~/.bashrc`. The guard comes
+    `programs.bash`, that line goes in `~/.bashrc` by hand. The guard comes
     with the launcher's package, which prints it from the store, so there's
     no file to install.
-  - The host's tmux is the user's own, no snippet of ours (2026-12-22): its
-    order and keys are personal, and tmux has no `eval`. What it needs:
-    `set -s get-clipboard off` (see [Starting a box](#starting-a-box)), and
-    later the popup's binding. A `devjail check` could later report a missing
-    one.
+  - The host's tmux is the user's own, and devjail brings no snippet for it
+    (2026-12-22): its order and keys are personal, and tmux has no `eval`. What
+    it needs: `set -s get-clipboard off` (see
+    [Starting a box](#starting-a-box)), and later the popup's binding. A
+    `devjail check` could later report a missing one.
 - **nixfiles' outputs** use those, without passing them on:
   `packages.x86_64-linux.nix-image-<profile>` for each profile a box runs:
   `nix-image-devjail-rust` in 4.3. `nix-image-container` is the container
@@ -1055,66 +1062,71 @@ folder of its own, and nixfiles uses it only the way a stranger would.
   doesn't have.
   - `nix flake check` from nixfiles' root, in nix's sandbox: devjail's checks
     build a small configuration of their own with the module, and its image.
-    `devjail-home-module`: the generation's `.bash_profile` is the module's
-    and reads `.bashrc`, the profile has `nix.sh`, its nix is the one the
-    image labels, and with `programs.bash` the `.bash_profile` is Home
-    Manager's. `devjail-nix-image`: the stream script builds, and the image's
-    config has exactly the four labels, matching the configuration, and
-    files owned by root (uid and gid 0), which a box needs to own its store
-    ("To try" 8). nixfiles' `nix-image-container` builds the stream script of
-    our profile's image. Evaluated outside nix's daemon and checked against
-    the container image's outputs in the store (2026-12-19); the build is to
-    run on the host. `devjail-push` (2026-12-22) runs `tests/push-test.sh`:
-    `devjail push` against a bare repository as the remote, with a new
-    branch, a fast-forward, "n" and "y", nothing to push; an amend, a rebase
-    and someone else's push, which "p" doesn't push and "P" does, a remote
-    that moves before "P" (the lease refuses) and an amended default branch
-    (a warning, then the same keys); hooks and a planted submodule's config
-    don't run; replace refs, `.mailmap` and escape codes in a message don't
-    change what's shown; a detached HEAD, a symlink in `.git`, alternates with
-    an entry (shown), a shallow file, Git LFS and a remote only in
-    `.git/remotes` are refused, while alternates without entries pass;
-    `--wait` waits for Enter. 45
-    checks, all passed outside nix's sandbox (2026-12-22). `devjail-exit`
-    (2026-12-22) runs `tests/exit-test.sh`: the launcher's "On exit" section,
-    taken from `launcher.sh` as it is, with stand-ins for podman and tmux,
-    ended normally, by a refusal and by SIGINT, SIGTERM and SIGHUP to its
-    process group. The pane is unmarked every time, an unfinished box is
-    stopped, the last-one-out stop runs, the scratch log goes, and the exit
-    status stays; with nothing to undo, nothing runs. 11 checks, all passed
-    outside nix's sandbox (2026-12-22).
-    `devjail-host-shell` (2026-12-20) runs
+    `devjail-home-module`: the generation's `.bash_profile` is the module's and
+    reads `.bashrc`, the profile has `nix.sh`, its nix is the one the image
+    labels, and with `programs.bash` the `.bash_profile` is Home Manager's.
+    `devjail-nix-image`: the stream script builds, and the image's config has
+    exactly the four labels, matching the configuration, and files owned by root
+    (uid and gid 0), which a box needs to own its store ("To try" 8). nixfiles'
+    `nix-image-container` builds the stream script of the container profile's
+    image. Evaluated outside nix's daemon and checked against the container
+    image's outputs in the store (2026-12-19); the build is to run on the host.
+    `devjail-push` (2026-12-22) runs `tests/push-test.sh`: `devjail push`
+    against a bare repository as the remote, with a new branch, a fast-forward,
+    "n" and "y", nothing to push; an amend, a rebase and someone else's push,
+    which "p" doesn't push and "P" does, a remote that moves before "P" (the
+    lease refuses) and an amended default branch (a warning, then the same
+    keys); hooks and a planted submodule's config don't run; replace refs,
+    `.mailmap` and escape codes in a message don't change what's shown; a
+    detached HEAD, a symlink in `.git`, alternates with an entry (shown), a
+    shallow file, Git LFS and a remote only in `.git/remotes` are refused, while
+    alternates without entries pass; `--wait` waits for Enter. 45 checks, all
+    passed outside nix's sandbox (2026-12-22). `devjail-exit` (2026-12-22) runs
+    `tests/exit-test.sh`: the launcher's "On exit" section, taken from
+    `launcher.sh` as it is, with stand-ins for podman and tmux, ended normally,
+    by a refusal and by SIGINT, SIGTERM and SIGHUP to its process group. The
+    pane is unmarked every time, an unfinished box is stopped, the last-one-out
+    stop runs, the scratch log goes, and the exit status stays; with nothing to
+    undo, nothing runs. 11 checks, all passed outside nix's sandbox
+    (2026-12-22). `devjail-host-shell` (2026-12-20) runs
     `tests/host-shell-test.sh`, the host's side of the planted-repository
     defence against a canary, with bash and git only: without the guard both
     layouts fire (so the canary works), `safe.bareRepository=explicit` stops
-    only the bare one, with the guard neither fires from any folder below
-    them, also in a real interactive bash; the pin clears outside the
-    checkout, keeps a `GIT_DIR` of my own, clears an inherited one, keeps the
-    exit status, takes the innermost listed checkout and goes by the real
-    path; a planted submodule fires through `status` and `diff` without the
-    guard and with the pin alone, and stays quiet with the guard, while a
-    moved submodule commit still shows; the settings go after entries of my
-    own, are taken off outside the checkout (also in a shell that inherited
-    them), and the guard adds itself once; `devjail init bash` prints the
-    guard, and an interactive bash loading it that way pins too. 43 checks,
-    all passed outside nix's sandbox (2026-12-28); run by hand with
-    `devjail/tests/host-shell-test.sh`. The launcher's scan, which it also
-    tested until then, moved to `launcher-test.sh`.
-    `devjail-launcher` (2026-12-28) runs `tests/launcher-test.sh`: the whole
-    launcher from the outside, by its command line, its messages and what it
-    asks of `podman`, `nix`, `sudo`, `chattr`, `lsattr` and `tmux`, which are
-    stand-ins (`tests/stand-ins/`). The stand-in podman runs the box's
-    commands for real, in sessions of their own but without walls, so shells,
-    signals and the exit watch are real too. It checks the refusals before
-    any box; `lock`, `unlock` and `remove`; the exact `podman run` arguments
-    and the box's name, also for a path with an `é`; the memory limit from
-    the settings; what `activate` and the self-check stop; a command's
-    arguments, input, output and status; joining, and the last one out; a
-    closed pane, a SIGKILL and a Ctrl+C, alone and beside another shell; the
-    scan; the pane's mark and the popup. 129 checks, all passed outside nix's
-    sandbox (2026-12-28), in about 20 s. Against 23 copies of the launcher
-    with one thing broken in each, it failed every time. It knows nothing of
-    how the launcher is written, so the port to Python takes the same test.
+    only the bare one, with the guard neither fires from any folder below them,
+    also in a real interactive bash; the pin clears outside the checkout, keeps
+    a `GIT_DIR` the user set, clears an inherited one, keeps the exit status,
+    takes the innermost listed checkout and goes by the real path; a planted
+    submodule fires through `status` and `diff` without the guard and with the
+    pin alone, and stays quiet with the guard, while a moved submodule commit
+    still shows; the settings go after entries the user set, are taken off
+    outside the checkout (also in a shell that inherited them), and the guard
+    adds itself once; `devjail init bash` prints the guard, and an interactive
+    bash loading it that way pins too. 43 checks, all passed outside nix's
+    sandbox (2026-12-28); run by hand with `devjail/tests/host-shell-test.sh`.
+    The launcher's scan, which it also tested until then, moved to
+    `launcher-test.sh`. `devjail-launcher` (2026-12-28) runs
+    `tests/launcher-test.sh`: the whole launcher from the outside, by its
+    command line, its messages and what it asks of `podman`, `nix`, `sudo`,
+    `chattr`, `lsattr` and `tmux`, which are stand-ins (`tests/stand-ins/`). The
+    stand-in podman runs the box's commands for real, in sessions of their own
+    but without walls, so shells, signals and the exit watch are real too. It
+    checks the refusals before any box; `lock`, `unlock` and `remove`; the exact
+    `podman run` arguments and the box's name, also for a path with an `é`; the
+    memory limit from the settings; what `activate` and the self-check stop; a
+    command's arguments, input, output and status; joining, and the last one
+    out; a closed pane, a SIGKILL and a Ctrl+C, alone and beside another shell;
+    the scan; the pane's mark and the popup. 129 checks, all passed outside
+    nix's sandbox (2026-12-28), in about 20 s. Against 23 copies of the launcher
+    with one thing broken in each, it failed every time. It knows nothing of how
+    the launcher is written, so the port to Python takes the same test. Added
+    since (2026-12-29): Python modules planted in the checkout aren't imported,
+    which a port without `-I` fails, and a signal during a shell unmarks the
+    pane. 143 checks, all passed outside nix's sandbox on both launchers
+    (2026-12-29). `devjail-unit` (2026-12-29) runs `tests/unit_test.py`: the
+    port's modules, where `launcher.sh`, which the suites take too, does
+    otherwise or can't be asked from the outside: `refusePaths` it can't read,
+    the names of boxes, which existing home volumes go by, a Ctrl+C a command
+    handles itself, and leaving a box as `exit-test.sh` checks it for the bash.
   - The suites take the launcher to test as an argument, an executable file
     (`image-test.sh` as `--launcher <file>`), by default `launcher.sh`
     (2026-12-28). All but `exit-test.sh`, which cuts its section out of
@@ -1125,18 +1137,18 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     throwaway checkout: the launcher refuses it before `devjail lock` and starts
     a box after; a login shell finds the profile's nix and runs each command
     line; git works in the box, and the checks of `try-git-mounts.sh` for the
-    mounts we chose hold; `unlock` and `remove` are refused while the box runs;
-    the box stops with its last shell and keeps its home volume; `devjail remove
-    --yes` leaves nothing. One `devjail --` command holds the box open
-    meanwhile, as each check would otherwise start a box of its own. The
-    command's status comes back as a line of output, so a launcher that fails
-    can't pass for a box that refuses. It needs no answers, only sudo for `lock`
-    and `remove`: a password on the terminal, or none, as on a CI machine. Tried
-    with stand-ins for `podman`, `nix`, `sudo` and `chattr` (2026-12-28): all
-    checks pass, missing protections fail, and a failure or Ctrl+C at any point
-    cleans up. _Tested_ on the host the same day: all passed. That `activate`
-    runs without network isn't checked any more, as the launcher's boxes have
-    one until the proxy (step 6).
+    chosen mounts hold; `unlock` and `remove` are refused while the box runs;
+    the box stops with its last shell and keeps its home volume;
+    `devjail remove --yes` leaves nothing. One `devjail --` command holds the
+    box open meanwhile, as each check would otherwise start a box of its own.
+    The command's status comes back as a line of output, so a launcher that
+    fails can't pass for a box that refuses. It needs no answers, only sudo for
+    `lock` and `remove`: a password on the terminal, or none, as on a CI
+    machine. Tried with stand-ins for `podman`, `nix`, `sudo` and `chattr`
+    (2026-12-28): all checks pass, missing protections fail, and a failure or
+    Ctrl+C at any point cleans up. _Tested_ on the host the same day: all
+    passed. That `activate` runs without network isn't checked any more, as the
+    launcher's boxes have one until the proxy (step 6).
   - Added to it (2026-12-28), what only a real box can show: repositories the
     box plants leave a canary quiet in a host bash with the guard, and the
     launcher warns about them and about a skip-worktree mark when the last shell
@@ -1157,11 +1169,11 @@ folder of its own, and nixfiles uses it only the way a stranger would.
     KVM and a base image from dockerTools; worth it once the launcher's checks
     guard something.
 - **Rules for the code in it:** nothing from the rest of nixfiles: no
-  `lib/common.sh`, no `link`, no profile names, user names or paths of ours.
+  `lib/common.sh`, no `link`, none of its profile names, user names or paths.
   What differs per user comes in as arguments, options or the settings in
   `~/.config/devjail/` (see [Project settings](#project-settings)). The
   security-critical code stays in that one folder, small enough to review.
-- **Not generalised early:** it does what our Rust, nixfiles and work boxes
+- **Not generalised early:** it does what the Rust, nixfiles and work boxes
   need. Docker, macOS, other shells or agents wait until someone asks.
 - **The experiments** in `experiments/` (in nixfiles' `docs/` until 2026-12-20)
   stay as they are. They build from nixfiles' container profile and break the
@@ -1202,33 +1214,34 @@ yet is marked _not yet_ below.
    [The first Rust box](../docs/devjail.md#the-first-rust-box) and
    [Starting a box](#starting-a-box): the mounts, `--memory` with
    `--memory-swap` the same, `--pids-limit`, `--no-hosts`, `--userns keep-id`,
-   `--user` with my uid, `USER`, `HOME`, `NIX_REMOTE=local`, `GIT_CONFIG_COUNT`
-   with `branch.autoSetupMerge = false` ([git](#git-in-a-shared-checkout)), and
-   the project's `containerEnv`. Built: the checkout at its host path, the box's
-   main process a `sleep`, each shell a `podman exec` of a login shell in the
-   current directory. `devjail -- <command> [argument…]` (2026-12-24) runs a
-   command there instead, in a login shell's environment, and counts as a shell
-   for the stop; it gets a terminal only when stdin and stdout are both one
-   (step 4.4 in [`docs/devjail.md`](../docs/devjail.md#plan)). While a shell
-   runs in a tmux pane, the launcher marks the pane with the checkout for the
-   push popup ([Credentials](#credentials)), a command only with a terminal.
-   When the last one exits, the launcher stops the box. The
-   home volume is mounted with `nocopy`: podman otherwise fills a new volume
-   with what the base image has at that path, and on `ubuntu:24.04` that's
-   Ubuntu's skeleton in `/home/ubuntu`, whose `.bashrc` made `activate` fail
-   (seen 2026-12-20; the MCR image's user lives in `/home/vscode`, so the test
-   didn't hit it). `CARGO_HOME` and `RUSTUP_HOME` aren't the launcher's: the
-   Rust profile sets them, in the home volume ("Cargo and rustup" in
+   `--user` with the host user's uid, `USER`, `HOME`, `NIX_REMOTE=local`,
+   `GIT_CONFIG_COUNT` with `branch.autoSetupMerge = false`
+   ([git](#git-in-a-shared-checkout)), and the project's `containerEnv`. Built:
+   the checkout at its host path, the box's main process a `sleep`, each shell a
+   `podman exec` of a login shell in the current directory.
+   `devjail -- <command> [argument…]` (2026-12-24) runs a command there instead,
+   in a login shell's environment, and counts as a shell for the stop; it gets a
+   terminal only when stdin and stdout are both one (step 4.4 in
+   [`docs/devjail.md`](../docs/devjail.md#plan)). While a shell runs in a tmux
+   pane, the launcher marks the pane with the checkout for the push popup
+   ([Credentials](#credentials)), a command only with a terminal. When the last
+   one exits, the launcher stops the box. The home volume is mounted with
+   `nocopy`: podman otherwise fills a new volume with what the base image has at
+   that path, and on `ubuntu:24.04` that's Ubuntu's skeleton in `/home/ubuntu`,
+   whose `.bashrc` made `activate` fail (seen 2026-12-20; the MCR image's user
+   lives in `/home/vscode`, so the test didn't hit it). `CARGO_HOME` and
+   `RUSTUP_HOME` aren't the launcher's: the Rust profile sets them, in the home
+   volume ("Cargo and rustup" in
    [The first Rust box](../docs/devjail.md#the-first-rust-box)).
 6. **In a new box:** `activate`, then `postCreateCommand` (at every start, as
    every start is a new container; fine when it's quick and can repeat), then
    the self-check, then a login shell.
 7. **The self-check:** the box's user owns `/nix/store`; `.git/config`,
-   `.git/hooks`, `.git/info` and `commondir` refuse writes; no Docker or
-   podman socket, and no host paths but the project. Until our seccomp profile
-   (step 5) denies
-   them, it reports whether user namespaces work, without stopping. A failed
-   check stops the box. Built, except "no host paths but the project".
+   `.git/hooks`, `.git/info` and `commondir` refuse writes; no Docker or podman
+   socket, and no host paths but the project. Until devjail's seccomp profile
+   (step 5) denies them, it reports whether user namespaces work, without
+   stopping. A failed check stops the box. Built, except "no host paths but the
+   project".
 8. **On every way out** (2026-12-22): one EXIT trap, set first thing, which bash
    runs on a normal exit, on a refusal, and when Ctrl+C, SIGTERM or the SIGHUP
    of a closed or respawned tmux pane ends the launcher, where the code after
@@ -1260,7 +1273,7 @@ yet is marked _not yet_ below.
    Closing a terminal window closes no pane, as each window is a tmux session in
    a group that keeps the panes, so the box rightly runs on then.
 
-## What we learned
+## Findings
 
 ### Container or VM
 
@@ -1287,11 +1300,11 @@ to borrow from:
   Against: starts from an image, needs podman 5 (the host has 5.7.0,
   2026-12-19), bind mounts off by default. nixpkgs has 0.0.x, where 0.1 broke
   the interface.
-- **agent-vm (nix-gizmos)**: NixOS microVMs from our own flake, list of hosts
-  (off by default). Docker and podman inside, so dev-containers too. Against:
-  mostly one author. A Claude login leaves its token in the guest, builds on a
-  mounted project are slow (virtiofs), no Copilot flavor, and the store is
-  shared over 9p, with an open QEMU bug (CVE-2026-93834).
+- **agent-vm (nix-gizmos)**: NixOS microVMs from the user's own flake, list of
+  hosts (off by default). Docker and podman inside, so dev-containers too.
+  Against: mostly one author. A Claude login leaves its token in the guest,
+  builds on a mounted project are slow (virtiofs), no Copilot flavor, and the
+  store is shared over 9p, with an open QEMU bug (CVE-2026-93834).
 - **agent-vm (sylvinus, agent-vm.org)**: Lima/QEMU VMs. Read-only `.git` at any
   depth, enforced from the host; blocks the LAN; list of domains. Against: Nix
   only to install it, no Copilot, no mention of dev-containers.
@@ -1319,6 +1332,6 @@ its own container.
   in an image then lacks them. Worth reading for how aibox and jail.nix handle
   agent state and mounts.
 - **Nix builds the image** (`dockerTools.buildLayeredImage`, nix2container) with
-  the profile inside: what we do now, but as an image mounted at `/nix` beside
-  the project's own, not as the box's root, so work's image stays as it is (see
-  [Starting a box](#starting-a-box)).
+  the profile inside: what devjail does now, but as an image mounted at `/nix`
+  beside the project's own, not as the box's root, so work's image stays as it
+  is (see [Starting a box](#starting-a-box)).

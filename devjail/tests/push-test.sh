@@ -72,8 +72,8 @@ expect() {
 }
 
 # --- A scratch world --------------------------------------------------------
-# Its own HOME, XDG folders and global git config, so neither my git config
-# nor the host's state takes part.
+# Its own HOME, XDG folders and global git config, so neither the user's git
+# config nor the host's state takes part.
 
 scratch_directory="$(mktemp --directory --tmpdir devjail-push-test.XXXXXX)"
 trap 'rm --recursive --force "${scratch_directory}"' EXIT
@@ -235,9 +235,9 @@ expect "the lease refuses when the remote's branch moved after the summary" \
 git -C "${checkout}" -c core.hooksPath=/dev/null fetch --quiet origin
 git -C "${checkout}" -c core.hooksPath=/dev/null reset --quiet --hard "$(remote_commit feature)"
 
-# The remote's default branch, main (its HEAD), amended, as in a project of my
-# own where main is the only branch: a warning, then the same keys as any
-# other branch.
+# The remote's default branch, main (its HEAD), amended, as in a project
+# where main is the only branch: a warning, then the same keys as any other
+# branch.
 git -C "${checkout}" -c core.hooksPath=/dev/null switch --quiet main
 git -C "${checkout}" -c core.hooksPath=/dev/null reset --quiet --hard origin/main
 git -C "${checkout}" -c core.hooksPath=/dev/null commit --quiet --amend --allow-empty --message "amended main"

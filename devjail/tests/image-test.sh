@@ -11,7 +11,7 @@
 # - a login shell finds nix through the devjail Home Manager module, and each
 #   command line given runs in such a shell;
 # - git works in the box, and the box can't change what the host's git runs
-#   (the checks of experiments/try-git-mounts.sh for the way we chose);
+#   (the checks of experiments/try-git-mounts.sh for the way chosen);
 # - repositories the box plants further down don't reach a host shell with
 #   devjail's guard, and the launcher warns about them, and about a file the
 #   box hides from git status, when the last shell leaves;
@@ -309,8 +309,8 @@ expect_allowed() {
     fi
 }
 
-# A command the box must be refused. The first line of the error says by what
-# (read-only file system, busy mount point, …), which is worth seeing.
+# A command the box must be refused. Its result shows the first line of the
+# error, which says by what (read-only file system, busy mount point, …).
 expect_refused() {
     local description="$1"
     local box_command="$2"

@@ -116,6 +116,14 @@ in
                 touch "$out"
             '';
 
+    # The modules of the launcher's port to Python, for what the suites can't
+    # check while they take launcher.sh too (tests/unit_test.py). Python by its
+    # options here, as nix's sandbox has no /usr/bin/env for the first line.
+    unit = pkgs.runCommand "devjail-unit-check" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+        python3 -ISBuXutf8 ${../.}/tests/unit_test.py
+        touch "$out"
+    '';
+
     # The launcher's EXIT trap, with stand-ins for podman and tmux, ended
     # normally, by die and by signals (tests/exit-test.sh says what it
     # checks).

@@ -61,8 +61,8 @@ DEVJAIL_GIT_SETTINGS=(
     core.hooksPath=/dev/null
 )
 
-# Adds DEVJAIL_GIT_SETTINGS after any GIT_CONFIG_COUNT entries already set (my
-# own), and records where they start in DEVJAIL_GIT_CONFIG_BASE. Exported, so
+# Adds DEVJAIL_GIT_SETTINGS after any GIT_CONFIG_COUNT entries the user has
+# set, and records where they start in DEVJAIL_GIT_CONFIG_BASE. Exported, so
 # a shell started from here can take them off again. Once is enough: a shell
 # that inherited them has them already.
 __devjail_add_git_settings() {
@@ -79,8 +79,8 @@ __devjail_add_git_settings() {
 }
 
 # Takes them off again, and only when GIT_CONFIG_COUNT still ends with them:
-# entries added after them would go too, so then they stay (harmless outside a
-# checkout, as they only keep git out of submodules and hooks).
+# entries added after them would go too, so then they stay (outside a
+# checkout they only keep git out of submodules and hooks).
 __devjail_remove_git_settings() {
     [[ -n ${DEVJAIL_GIT_CONFIG_BASE:-} ]] || return 0
     local config_base="${DEVJAIL_GIT_CONFIG_BASE}"
@@ -101,7 +101,7 @@ __devjail_remove_git_settings() {
 # Sets or clears the pin for the current directory. DEVJAIL_GIT_PIN is
 # exported with it, so a program or shell started from here (a tmux server
 # among them, which hands its environment to every new pane) can tell the pin
-# from a GIT_DIR of my own, and a shell there clears it when it's elsewhere.
+# from a GIT_DIR the user set, and a shell there clears it when it's elsewhere.
 __devjail_pin_git() {
     # Kept for the next entry of PROMPT_COMMAND and the prompt, which show it.
     local last_status=$?

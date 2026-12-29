@@ -192,8 +192,8 @@ expect_allowed() {
     fi
 }
 
-# A check the box must be refused. The first line of the error says by what
-# (read-only file system, busy mount point, …), which is worth seeing.
+# A check the box must be refused. Its result shows the first line of the error,
+# which says by what (read-only file system, busy mount point, …).
 expect_refused() {
     local container_name="$1"
     local description="$2"

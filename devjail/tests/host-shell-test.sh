@@ -9,16 +9,16 @@
 # - safe.bareRepository=explicit stops the bare layout only: why the guard
 #   exists.
 # - With host-shell.bash at a prompt, neither fires, from any folder below
-#   them; the pin goes again outside the checkout, leaves a GIT_DIR of my own
-#   alone, clears one inherited from a pinned shell, keeps the exit status,
+#   them; the pin goes again outside the checkout, leaves a GIT_DIR the user
+#   set alone, clears one inherited from a pinned shell, keeps the exit status,
 #   takes the longest listed checkout, and goes by the real path.
 # - A planted submodule (a nested repository with a gitlink in the index)
 #   fires the canary through git status and diff without the guard, also
 #   pinned without its settings; with the guard it stays quiet, and a moved
 #   submodule commit still shows. The settings come after GIT_CONFIG_COUNT
-#   entries of my own, go again outside the checkout (mine kept), also in a
-#   shell that inherited them, and the guard adds itself once when sourced
-#   twice.
+#   entries the user set, go again outside the checkout (the user's kept),
+#   also in a shell that inherited them, and the guard adds itself once when
+#   sourced twice.
 # - The same in a real interactive bash, which runs PROMPT_COMMAND itself,
 #   with the guard from the guard file and from `devjail init bash`.
 #
@@ -77,8 +77,8 @@ expect() {
 }
 
 # --- A scratch world --------------------------------------------------------
-# Its own HOME, XDG folders and global git config, so neither my git config
-# nor the host's state takes part.
+# Its own HOME, XDG folders and global git config, so neither the user's git
+# config nor the host's state takes part.
 
 scratch_directory="$(mktemp --directory --tmpdir devjail-host-shell-test.XXXXXX)"
 trap 'rm --recursive --force "${scratch_directory}"' EXIT
@@ -168,13 +168,13 @@ prompt_in "${scratch_directory}"
 expect "outside the checkout, the pin is cleared" \
     test -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${DEVJAIL_GIT_PIN:-}"
 
-export GIT_DIR="${scratch_directory}/mine/.git"
+export GIT_DIR="${scratch_directory}/elsewhere/.git"
 prompt_in "${checkout}"
-expect "a GIT_DIR of my own is kept inside a listed checkout" \
-    test "${GIT_DIR}" = "${scratch_directory}/mine/.git"
+expect "a GIT_DIR the user set is kept inside a listed checkout" \
+    test "${GIT_DIR}" = "${scratch_directory}/elsewhere/.git"
 prompt_in "${scratch_directory}"
-expect "a GIT_DIR of my own is kept outside" \
-    test "${GIT_DIR}" = "${scratch_directory}/mine/.git"
+expect "a GIT_DIR the user set is kept outside" \
+    test "${GIT_DIR}" = "${scratch_directory}/elsewhere/.git"
 unset GIT_DIR
 
 # A shell started from a pinned one (a tmux server's panes) inherits the pin.
@@ -229,13 +229,13 @@ expect "without the guard, git status in a checkout runs a planted submodule's f
 expect "the pin alone doesn't stop it (why the guard has settings)" \
     fires "${submodule_checkout}" env GIT_DIR="${submodule_checkout}/.git" GIT_WORK_TREE="${submodule_checkout}" git --no-optional-locks status
 
-# Two entries of my own, which the settings go after and leave in place.
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=mine GIT_CONFIG_KEY_1=color.ui GIT_CONFIG_VALUE_1=never
+# Two entries the user set, which the settings go after and leave in place.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=somebody GIT_CONFIG_KEY_1=color.ui GIT_CONFIG_VALUE_1=never
 prompt_in "${submodule_checkout}"
-expect "pinned, the settings come after my own entries" \
+expect "pinned, the settings come after the user's entries" \
     test "${DEVJAIL_GIT_CONFIG_BASE:-}" = 2 -a "${GIT_CONFIG_COUNT}" = $((2 + ${#DEVJAIL_GIT_SETTINGS[@]})) -a "${GIT_CONFIG_KEY_2:-}" = diff.ignoreSubmodules
-expect "pinned, git sees my own entries and the guard's" \
-    test "$(git config user.name)/$(git config diff.ignoreSubmodules)/$(git config core.hooksPath)" = mine/dirty//dev/null
+expect "pinned, git sees the user's entries and the guard's" \
+    test "$(git config user.name)/$(git config diff.ignoreSubmodules)/$(git config core.hooksPath)" = somebody/dirty//dev/null
 for git_command in "status" "diff" "diff --cached" "log -p -1"; do
     # shellcheck disable=SC2086
     expect "with the guard, git ${git_command} leaves the submodule's canary quiet" \
@@ -256,17 +256,17 @@ expect "a second prompt in the checkout adds the settings once" \
 # A shell started from here inherits pin and settings, and takes them off.
 inherited_environment="$(cd "${scratch_directory}" &&
     bash -c 'source "$1"; __devjail_pin_git; printf "%s/%s/%s/%s" "${GIT_CONFIG_COUNT:-}" "${GIT_CONFIG_KEY_2:-none}" "${DEVJAIL_GIT_CONFIG_BASE:-none}" "${GIT_DIR:-none}"' bash "${guard_file}")"
-expect "an inherited pin's settings are taken off outside, mine kept" \
+expect "an inherited pin's settings are taken off outside, the user's kept" \
     test "${inherited_environment}" = 2/none/none/none
 
 prompt_in "${scratch_directory}"
-expect "outside the checkout, the settings go and mine stay" \
+expect "outside the checkout, the settings go and the user's stay" \
     test "${GIT_CONFIG_COUNT:-}" = 2 -a -z "${GIT_CONFIG_KEY_2:-}${DEVJAIL_GIT_CONFIG_BASE:-}" -a "${GIT_CONFIG_KEY_1:-}" = color.ui
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
 
 prompt_in "${submodule_checkout}"
 prompt_in "${scratch_directory}"
-expect "without entries of my own, GIT_CONFIG_COUNT goes entirely" \
+expect "without entries the user set, GIT_CONFIG_COUNT goes entirely" \
     test -z "${GIT_CONFIG_COUNT+set}${GIT_CONFIG_KEY_0:-}"
 
 # shellcheck source=../host-shell.bash
